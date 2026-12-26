@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+tsc="$PWD/node_modules/.bin/tsc"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+npm pack --silent --pack-destination "$work"
+
+cd "$work"
+printf '{"private":true}\n' > package.json
+npm install --ignore-scripts --no-audit --no-fund ./enclave-link-*.tgz
+
+cat > consumer.mts <<'TS'
+import assert from "node:assert/strict"
+import { openProton, openVault, type ProtonInbox } from "enclave-link"
+
+const inbox: ProtonInbox = openProton({ shareId: "s".repeat(86) + "==" })
+assert.deepEqual(await inbox.list(), [])
+
+const vault = openVault()
+await vault.save("Example", "token", "sample")
+TS
+
+"$tsc" --strict --target es2023 --lib es2023 --module nodenext consumer.mts
+export ENCLAVE_HOME="$work/home"
+unset ENCLAVE_PROTON_SHARE
+node consumer.mjs
+test "$(node_modules/.bin/enclave get Example token)" = sample
+node_modules/.bin/enclave --version
