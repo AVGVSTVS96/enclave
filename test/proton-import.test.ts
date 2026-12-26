@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -68,6 +68,101 @@ console.log(JSON.stringify(args[0] === "vault" ? { vaults: Object.keys(vaults).m
     },
   };
 };
+
+const interruptImport = async (home: string, store: Store, failAt: number, afterWrite = false) => {
+  let writes = 0;
+
+  const interrupted = openVault({
+    home,
+    store: {
+      get: async (name) => await store.get(name),
+      names: async () => await store.names(),
+      remove: async (name) => {
+        await store.remove(name);
+      },
+      put: async (name, item) => {
+        writes += 1;
+
+        if (writes !== failAt || afterWrite) {
+          await store.put(name, item);
+        }
+
+        if (writes === failAt) {
+          throw new Error("interrupted");
+        }
+      },
+    },
+  });
+
+  await assert.rejects(interrupted.importProton(), /interrupted/u);
+};
+
+await test("a planned name alone does not give Proton ownership of a local login", async (t) => {
+  const { home, store, vault, set } = await proton(t);
+  await set({ Vault: [login("1", "A", "remote", "from Proton")] });
+  await interruptImport(home, store, 1);
+  await store.put("A", { password: "later local login" });
+
+  await vault.importProton();
+
+  assert.deepEqual(await store.get("A"), { password: "later local login" });
+  assert.deepEqual(await store.get("A (remote)"), { email: "remote", password: "from Proton" });
+  assert.deepEqual(await new Store(home, "proton").names(), ["s/1"]);
+  const manifest = await readFile(path.join(home, "proton.json"), "utf-8");
+  assert.doesNotMatch(manifest, /from Proton|later local login/u);
+});
+
+await test("a deletion before retry also cleans up an item written by the failing put", async (t) => {
+  const { home, store, vault, set } = await proton(t);
+  await set({ Vault: [login("1", "A", "a"), login("2", "B", "b"), login("3", "C", "c")] });
+  await interruptImport(home, store, 2, true);
+
+  await set({ Vault: [] });
+  const { removed } = await vault.importProton();
+  assert.deepEqual(removed.toSorted(), ["A", "B"]);
+  assert.deepEqual(await store.names(), []);
+  assert.deepEqual(await new Store(home, "proton").names(), []);
+});
+
+await test("retrying a partial first import keeps edits without duplicating or orphaning accounts", async (t) => {
+  const { home, store, vault, set } = await proton(t);
+  await set({ Vault: [login("1", "A", "a"), login("2", "B", "b"), login("3", "C", "c")] });
+  await interruptImport(home, store, 3);
+
+  await vault.save("A", "password", "changed here");
+  await vault.save("C", "token", "separate login");
+  await vault.importProton();
+  const names = await store.names();
+  assert.deepEqual(names.toSorted(), ["A", "B", "C", "C (c)"]);
+  assert.deepEqual(await store.get("A"), { email: "a", password: "changed here" });
+  assert.deepEqual(await store.get("C"), { token: "separate login" });
+
+  await set({ Vault: [] });
+  await vault.importProton();
+  const remaining = await store.names();
+  assert.deepEqual(remaining.toSorted(), ["A", "C"]);
+  assert.deepEqual(await store.get("A"), { password: "changed here" });
+  assert.deepEqual(await store.get("C"), { token: "separate login" });
+});
+
+await test("a partially imported rename keeps later edits and removes the old name on retry", async (t) => {
+  const { home, store, vault, set } = await proton(t);
+  await set({ Vault: [login("1", "A", "a")] });
+  await vault.importProton();
+  await vault.save("A", "token", "saved before");
+  await set({ Vault: [login("1", "Renamed", "a"), login("2", "B", "b")] });
+  await interruptImport(home, store, 2);
+  await vault.save("Renamed", "password", "saved later");
+
+  await vault.importProton();
+  const names = await store.names();
+  assert.deepEqual(names.toSorted(), ["B", "Renamed"]);
+  assert.deepEqual(await store.get("Renamed"), {
+    email: "a",
+    token: "saved before",
+    password: "saved later",
+  });
+});
 
 await test("a re-import keeps every name on the same account, follows renames and drops what Proton deleted", async (t) => {
   const { vault, store, set } = await proton(t);
@@ -270,4 +365,43 @@ await test("a login moved to another Proton vault survives importing one vault a
     items.map((item) => item?.password),
     ["moved"],
   );
+});
+
+await test("interrupted title swaps keep local fields on their original accounts", async (t) => {
+  const { home, store, vault, set } = await proton(t);
+  await set({ Vault: [login("1", "A", "one", "first"), login("2", "B", "two", "second")] });
+  await vault.importProton();
+  await vault.save("A", "token", "added to one");
+  await vault.save("B", "token", "added to two");
+
+  await set({ Vault: [login("1", "B", "one", "first"), login("2", "A", "two", "second")] });
+  await interruptImport(home, store, 1, true);
+  await vault.importProton();
+
+  assert.deepEqual(await store.get("A"), {
+    email: "two",
+    password: "second",
+    token: "added to two",
+  });
+  assert.deepEqual(await store.get("B"), {
+    email: "one",
+    password: "first",
+    token: "added to one",
+  });
+  const names = await store.names();
+  assert.deepEqual(names.toSorted(), ["A", "B"]);
+});
+
+await test("a crash after writing a renamed login cannot produce a duplicate on retry", async (t) => {
+  const { home, store, vault, set } = await proton(t);
+  await set({ Vault: [login("1", "A", "one")] });
+  await vault.importProton();
+  await vault.save("A", "note", "keep me");
+
+  await set({ Vault: [login("1", "Z", "one")] });
+  await interruptImport(home, store, 1, true);
+  await vault.importProton();
+
+  assert.deepEqual(await store.names(), ["Z"]);
+  assert.deepEqual(await store.get("Z"), { email: "one", password: "x", note: "keep me" });
 });

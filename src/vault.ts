@@ -5,10 +5,9 @@ import path from "node:path";
 import * as z from "zod";
 
 import { writeAtomically } from "./files.ts";
-import { withVaultLock } from "./lock.ts";
 import { accepts, signAssertion } from "./passkey.ts";
 import type { SignRequest } from "./passkey.ts";
-import { importFromProton } from "./proton-import.ts";
+import { importFromProton, withLocalWrite } from "./proton-import.ts";
 import { parsePasskey } from "./proton.ts";
 import { defaultHome, openRequests } from "./requests.ts";
 import type { ListedItem, RequestOptions } from "./requests.ts";
@@ -66,7 +65,7 @@ export const openVault = ({
   ...options
 }: VaultOptions = {}) => {
   const update = async (name: string, fields: Item) => {
-    await withVaultLock(home, async () => {
+    await withLocalWrite({ home, store }, async () => {
       await store.put(name, { ...(await store.get(name)), ...fields });
     });
   };
@@ -133,7 +132,7 @@ export const openVault = ({
     await importFromProton({ home, store, vaults });
 
   const passkey = async (name: string, field = "passkey", timeout = ARMED_FOR_MS) => {
-    await withVaultLock(home, async () => {
+    await withLocalWrite({ home, store }, async () => {
       await read(name, field);
       await mkdir(armed, { recursive: true, mode: OWNER_ONLY_DIR });
 
@@ -188,7 +187,7 @@ export const openVault = ({
   };
 
   const remove = async (name: string) => {
-    await withVaultLock(home, async () => {
+    await withLocalWrite({ home, store }, async () => {
       await store.remove(name);
     });
   };

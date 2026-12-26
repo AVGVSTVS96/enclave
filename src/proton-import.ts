@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import * as z from "zod";
 
@@ -76,62 +77,112 @@ const localFields = (
 
 type Incoming = Map<string, ProtonEntry & { item: Item }>;
 
-const applyImport = async ({ home, store, vaults }: ImportOptions, incoming: Incoming) => {
-  const manifest = path.join(home, "proton.json");
-  const saved = await unlessMissing(readFile(manifest, "utf-8"));
-  const before: Manifest = saved === undefined ? {} : manifestSchema.parse(JSON.parse(saved));
-  const lastSeen = new Store(home, "proton");
-  const names = await store.names();
-  const taken = new Map<string, Item | true>(names.map((name) => [name, true]));
-  const local = new Map<string, Item>();
-  const kept: Manifest = {};
+const itemsSchema = z.record(z.string(), z.record(z.string(), z.string()));
 
-  for (const [id, previous] of Object.entries(before)) {
+const planSchema = z.object({
+  retained: manifestSchema,
+  before: manifestSchema,
+  after: manifestSchema,
+  local: itemsSchema,
+  replacements: itemsSchema,
+});
+
+type Plan = z.infer<typeof planSchema>;
+
+type Destination = Pick<ImportOptions, "home" | "store">;
+
+const planImport = async ({ home, store, vaults }: ImportOptions, incoming: Incoming) => {
+  const saved = await unlessMissing(readFile(path.join(home, "proton.json"), "utf-8"));
+  const manifest = saved === undefined ? {} : manifestSchema.parse(JSON.parse(saved));
+  const lastSeen = new Store(home, "proton");
+  const names = new Set(await store.names());
+  const taken = new Map<string, Item | true>([...names].map((name) => [name, true]));
+  const local: Record<string, Item> = {};
+  const retained: Manifest = {};
+  const before: Manifest = {};
+  const unchanged = new Set<string>();
+
+  for (const [id, previous] of Object.entries(manifest)) {
     const { name, vault } = previous;
 
     if (!vaults.includes(vault)) {
-      kept[id] = previous;
+      retained[id] = previous;
       taken.set(name, true);
       continue;
     }
 
+    before[id] = previous;
+    const seen = await lastSeen.get(id);
     const item = incoming.get(id)?.item;
     const existing = (await store.get(name)) ?? {};
-    const fields = localFields(existing, previous, await lastSeen.get(id), item);
+    const fields = localFields(existing, previous, seen, item);
 
-    if (Object.keys(fields).length > 0) {
-      local.set(id, fields);
+    if (isDeepStrictEqual(item, seen)) {
+      unchanged.add(id);
     }
 
-    if (item || !local.has(id)) {
+    if (Object.keys(fields).length > 0) {
+      local[id] = fields;
+    }
+
+    if (item || !local[id]) {
       taken.delete(name);
     }
   }
 
   const after = nameEntries([...incoming.values()], before, taken);
-  const imported = new Map<string, string[]>();
+  const replacements: Record<string, Item> = {};
 
+  // WHY: A rename can overwrite the next account in a swap. Keep only changes needed to finish it.
   for (const [id, { item }] of incoming) {
     const target = after[id];
 
-    if (target) {
-      const merged = { ...item, ...local.get(id) };
-
-      await store.put(target.name, merged);
-      await lastSeen.put(id, item);
-      target.fields = Object.keys(item);
-      imported.set(target.name, Object.keys(merged));
+    if (target && (before[id] || names.has(target.name)) && !unchanged.has(id)) {
+      replacements[id] = item;
     }
+  }
+
+  return { retained, before, after, local, replacements };
+};
+
+const finishImport = async (
+  { home, store }: Destination,
+  { retained, before, after, local, replacements }: Plan,
+  incoming?: Incoming,
+) => {
+  const lastSeen = new Store(home, "proton");
+  const imported = new Map<string, string[]>();
+  const manifest = { ...retained };
+
+  for (const [id, target] of Object.entries(after)) {
+    const { name } = target;
+    const item = incoming?.get(id)?.item ?? replacements[id] ?? (await lastSeen.get(id));
+
+    // WHY: A planned new name may have never been written. Never adopt an unrelated local login.
+    const fresh = !before[id] && !replacements[id];
+
+    if (!incoming && fresh && (!item || !isDeepStrictEqual(await store.get(name), item))) {
+      await lastSeen.remove(id);
+      continue;
+    }
+
+    if (!item) {
+      throw new Error(
+        "Missing Proton import history. Restore the interrupted import before continuing.",
+      );
+    }
+
+    const merged = { ...item, ...local[id] };
+    await lastSeen.put(id, item);
+    await store.put(name, merged);
+    manifest[id] = { ...target, fields: Object.keys(item) };
+    imported.set(name, Object.keys(merged));
   }
 
   const removed: string[] = [];
 
-  for (const [id, { name, vault }] of Object.entries(before)) {
-    if (!vaults.includes(vault)) {
-      continue;
-    }
-
-    const remaining = after[id] ? undefined : local.get(id);
+  for (const [id, { name }] of Object.entries(before)) {
+    const remaining = after[id] ? undefined : local[id];
 
     if (remaining) {
       await store.put(name, remaining);
@@ -145,10 +196,22 @@ const applyImport = async ({ home, store, vaults }: ImportOptions, incoming: Inc
     }
   }
 
-  await writeAtomically(manifest, JSON.stringify({ ...kept, ...after }));
+  await writeAtomically(path.join(home, "proton.json"), JSON.stringify(manifest));
+  await lastSeen.remove("pending");
 
   return { items: [...imported].map(([name, fields]) => ({ name, fields })), removed };
 };
+
+export const withLocalWrite = async <T>(destination: Destination, write: () => Promise<T>) =>
+  await withVaultLock(destination.home, async () => {
+    const pending = await new Store(destination.home, "proton").get("pending");
+
+    if (pending) {
+      await finishImport(destination, planSchema.parse(JSON.parse(pending.plan ?? "")));
+    }
+
+    return await write();
+  });
 
 export const importFromProton = async ({ home, store, vaults }: ImportOptions) => {
   const read = vaults.length > 0 ? vaults : await protonVaults();
@@ -163,8 +226,10 @@ export const importFromProton = async ({ home, store, vaults }: ImportOptions) =
     }
   }
 
-  return await withVaultLock(
-    home,
-    async () => await applyImport({ home, store, vaults: read }, incoming),
-  );
+  return await withLocalWrite({ home, store }, async () => {
+    const plan = await planImport({ home, store, vaults: read }, incoming);
+    await new Store(home, "proton").put("pending", { plan: JSON.stringify(plan) });
+
+    return await finishImport({ home, store }, plan, incoming);
+  });
 };
