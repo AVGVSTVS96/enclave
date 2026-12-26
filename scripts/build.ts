@@ -17,11 +17,12 @@ await build({
 
 execFileSync("tsc", ["-p", "tsconfig.build.json"], { stdio: "inherit" });
 
-const TS_IMPORT = /(?<from>from "\.\/[\w-]+)\.ts"/gu;
+const TS_IMPORT = /"(?<path>\.\/[\w-]+)\.ts"/gu;
 
 for (const file of await readdir("dist/types")) {
   const typesFile = `dist/types/${file}`;
   const types = await readFile(typesFile, "utf-8");
+  const reference = file === "index.d.ts" ? '/// <reference types="node" />\n' : "";
 
-  await writeFile(typesFile, types.replaceAll(TS_IMPORT, '$<from>.js"'));
+  await writeFile(typesFile, reference + types.replaceAll(TS_IMPORT, '"$<path>.js"'));
 }

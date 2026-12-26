@@ -46,9 +46,7 @@ const passkeyData = z.object({
   }),
 });
 
-export type ProtonItem = z.input<typeof protonItem>;
-
-export const passkeySchema = z.object({
+const passkeySchema = z.object({
   rpId: z.string(),
   credentialId: z.string(),
   userHandle: z.string(),
@@ -56,13 +54,9 @@ export const passkeySchema = z.object({
   privateKey: z.string(),
 });
 
-export type Passkey = z.infer<typeof passkeySchema>;
+export const parsePasskey = (json: string) => passkeySchema.parse(JSON.parse(json));
 
-export interface ProtonEntry {
-  id: string;
-  vault: string;
-  content: ProtonItem;
-}
+export type Passkey = ReturnType<typeof parsePasskey>;
 
 const renamed = new Map([["totp_uri", "totp"]]);
 
@@ -103,7 +97,7 @@ export const protonVaults = async () => {
   return listed.vaults.map((vault) => vault.name);
 };
 
-export const readProton = async (vault: string): Promise<ProtonEntry[]> => {
+export const readProton = async (vault: string) => {
   const { items } = await pass(
     [
       "item",
@@ -118,6 +112,10 @@ export const readProton = async (vault: string): Promise<ProtonEntry[]> => {
 
   return items.map((item) => ({ id: `${item.share_id}/${item.id}`, vault, content: item.content }));
 };
+
+export type ProtonEntry = Awaited<ReturnType<typeof readProton>>[number];
+
+export type ProtonItem = ProtonEntry["content"];
 
 export const readPasskey = (content: number[]): Passkey => {
   const outer = sealedPasskey.parse(unpack(Uint8Array.from(content)));

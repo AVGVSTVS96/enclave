@@ -13,10 +13,10 @@ import { generateKeyPair } from "./hpke.ts";
 import { accepts, signAssertion } from "./passkey.ts";
 import type { SignRequest } from "./passkey.ts";
 import { importFromProton } from "./proton-import.ts";
-import { passkeySchema } from "./proton.ts";
+import { parsePasskey } from "./proton.ts";
 import { runWithSecrets } from "./run.ts";
 import type { Stdio } from "./run.ts";
-import { itemSchema, Store } from "./store.ts";
+import { parseItem, Store } from "./store.ts";
 import type { Item } from "./store.ts";
 import { totp } from "./totp.ts";
 
@@ -160,7 +160,7 @@ export const openVault = ({
       }
 
       const json = await openAnswerJson(decode(pending.privateKey), name, new Uint8Array(sealed));
-      const answer = itemSchema.safeParse(JSON.parse(json)).data;
+      const answer = parseItem(json);
 
       if (!answer || !pending.fields.every((field) => field in answer)) {
         throw new Error(`the answer for ${name} is incomplete`);
@@ -316,7 +316,7 @@ export const openVault = ({
         continue;
       }
 
-      const key = passkeySchema.parse(JSON.parse(saved));
+      const key = parsePasskey(saved);
 
       if (accepts(key, request) && (await claim(file))) {
         return signAssertion(key, request);

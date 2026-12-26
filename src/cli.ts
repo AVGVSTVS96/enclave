@@ -4,7 +4,7 @@ import { text } from "node:stream/consumers";
 
 import * as z from "zod";
 
-import { signRequest } from "./passkey.ts";
+import { parseSignRequest } from "./passkey.ts";
 import { vault } from "./vault.ts";
 
 const usage = `enclave: ask a person for a secret by one-time link, and use it without seeing it
@@ -34,16 +34,6 @@ const TRAILING_NEWLINE = /\r?\n$/u;
 
 const quote = (value: string) =>
   SHELL_SAFE.test(value) ? value : `'${value.replaceAll("'", String.raw`'\''`)}'`;
-
-const parseSignRequest = (input: string) => {
-  const request = signRequest.safeParse(JSON.parse(input));
-
-  if (!request.success) {
-    throw new Error("that isn't a passkey request from enclave's extension");
-  }
-
-  return request.data;
-};
 
 const packageVersion = () => {
   const json = readFileSync(new URL("../package.json", import.meta.url), "utf-8");

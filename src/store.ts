@@ -7,9 +7,12 @@ import * as z from "zod";
 import { decode, encode } from "./base64url.ts";
 import { generateKeyPair, open, seal } from "./hpke.ts";
 
-export const itemSchema = z.record(z.string(), z.string());
+const itemSchema = z.record(z.string(), z.string());
 
-export type Item = z.infer<typeof itemSchema>;
+export type Item = Record<string, string>;
+
+export const parseItem = (json: string): Item | undefined =>
+  itemSchema.safeParse(JSON.parse(json)).data;
 
 interface KeyPair {
   publicKey: Uint8Array<ArrayBuffer>;

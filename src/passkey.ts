@@ -4,14 +4,24 @@ import * as z from "zod";
 
 import type { Passkey } from "./proton.ts";
 
-export const signRequest = z.object({
+const signRequest = z.object({
   origin: z.string(),
   rpId: z.string().optional(),
   challenge: z.string(),
   allowCredentials: z.array(z.string()).optional(),
 });
 
-export type SignRequest = z.infer<typeof signRequest>;
+export const parseSignRequest = (input: string) => {
+  const request = signRequest.safeParse(JSON.parse(input));
+
+  if (!request.success) {
+    throw new Error("that isn't a passkey request from enclave's extension");
+  }
+
+  return request.data;
+};
+
+export type SignRequest = ReturnType<typeof parseSignRequest>;
 
 export interface Assertion {
   id: string;

@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 import * as z from "zod";
 
-import { passkeySchema, readPasskey, toItem, toItems } from "../src/proton.ts";
+import { parsePasskey, readPasskey, toItem, toItems } from "../src/proton.ts";
 
 const fixture = z
   .object({ passkey: z.string(), credential_id: z.string(), user_handle: z.string() })
@@ -55,7 +55,7 @@ await test("turns a Proton login into fields, skipping empty ones", () => {
     "recovery",
   ]);
   assert.equal(item.totp, "otpauth://totp/x?secret=JBSWY3DP");
-  assert.equal(passkeySchema.parse(JSON.parse(item.passkey ?? "")).rpId, "webauthn.io");
+  assert.equal(parsePasskey(item.passkey ?? "").rpId, "webauthn.io");
 });
 
 const login = (username: string) => ({
