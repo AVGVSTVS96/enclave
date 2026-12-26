@@ -1,11 +1,11 @@
 {
   "name": "enclave",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Ask for a password or API key by one-time link. Your browser locks the answer before sending it.",
   "mcpServers": {
     "enclave": {
       "command": "npx",
-      "args": ["-y", "enclave-link@0.3.0", "mcp"]
+      "args": ["-y", "enclave-link@0.3.1", "mcp"]
     }
   }
 }

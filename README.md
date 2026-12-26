@@ -27,7 +27,7 @@ The host running enclave can collect the answer after a restart. Save a new logi
 Run these commands on a trusted host with Node.js 22 or newer.
 
 ```sh
-npm install --global enclave-link@0.3.0
+npm install --global enclave-link@0.3.1
 enclave ask GitHub token
 # Send the full link privately, outside the model’s conversation.
 enclave wait GitHub
