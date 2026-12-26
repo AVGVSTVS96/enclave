@@ -24,20 +24,19 @@ The host running enclave can collect the answer after a restart. Save a new logi
 
 ## Try it
 
-This is the **0.3.0 source candidate**. The published 0.2.14 MCP server still exposes commands by default. Use this checkout with a [matching relay and page](#host-your-own) for phone declines and server-side deadlines.
-
-On a trusted host, use Bun and a recent Node.js with TypeScript support.
+Run these commands on a trusted host with Node.js 22 or newer.
 
 ```sh
-bun install --frozen-lockfile
-bun run build
-node dist/enclave.js ask GitHub token
-# Deliver the full link privately, outside the model’s conversation.
-node dist/enclave.js wait GitHub
-node dist/enclave.js list GitHub
+npm install --global enclave-link@0.3.0
+enclave ask GitHub token
+# Send the full link privately, outside the model’s conversation.
+enclave wait GitHub
+enclave list GitHub
 ```
 
-This example saves locally. To use Proton Pass, [set the destination](#proton-pass) **before** asking. Below, `enclave` stands for `node /path/to/dist/enclave.js`. Released builds of `enclave-link` run on Node.js 22 or newer.
+This saves locally. To create a login in Proton Pass, [set the destination](#proton-pass) **before** asking.
+
+**Upgrading from 0.2.x?** Existing local items work as they are. [MCP](#set-up-your-agent) now requires a private prompt by default. Chat links, shell commands and passkey signing each require an explicit opt-in. If you self-host the relay, [deploy the matching page and functions](#host-your-own) for declines and server-side deadlines.
 
 ## Ask once
 
@@ -52,7 +51,18 @@ Set `ENCLAVE_HOME` to a persistent private directory (default `~/.enclave`), `EN
 
 If a credential already exists, use its [ID-based reference](https://developer.proton.me/pass-cli/reference/secret-references) directly in the approved job. There’s no reason to copy a whole vault or ask the person again.
 
-For a missing credential, configure the **trusted host** with [pass-cli](https://developer.proton.me/pass-cli/guides/ai-agents) and a session restricted to a dedicated vault. It needs permission to list, read and create logins there. Keep that session and any bootstrap token away from the agent. Offline tests exercised pass-cli 2.4.1 command handlers with simulated storage. Authentication and live writes still need verification with a disposable share.
+**Saving new logins is experimental.** We verified authentication and listing against Proton Pass. Successful writes have only been tested with simulated storage. Try a disposable login before relying on this path.
+
+Use [pass-cli](https://developer.proton.me/pass-cli/guides/ai-agents) on the trusted host with access to a dedicated vault. Keep the session and its bootstrap token away from the agent.
+
+In pass-cli 2.4.1, `agent create --vault` grants **viewer** access. A viewer can list items but Proton will refuse a new login. For intake, [grant editor access](https://developer.proton.me/pass-cli/reference/agent#agent-access-grant) to just the intake vault. For an existing vault named “Intake”, run these commands in the owner’s session.
+
+```sh
+pass-cli agent create enclave-intake --expiration 1h
+pass-cli agent access grant enclave-intake --vault-name Intake --role editor
+```
+
+The first command prints a token. Use it to [sign in](https://developer.proton.me/pass-cli/guides/ai-agents) on the trusted host. Run the following in that session.
 
 ```sh
 pass-cli vault list

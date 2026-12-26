@@ -3,6 +3,10 @@
   "version": "0.3.0",
   "description": "Ask for a password or API key by one-time link. Your browser locks the answer before sending it.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AVGVSTVS96/enclave.git"
+  },
   "bin": {
     "enclave": "dist/enclave.js"
   },
