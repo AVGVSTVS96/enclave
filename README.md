@@ -51,9 +51,7 @@ Set `ENCLAVE_HOME` to a persistent private directory (default `~/.enclave`), `EN
 
 If a credential already exists, use its [ID-based reference](https://developer.proton.me/pass-cli/reference/secret-references) directly in the approved job. There’s no reason to copy a whole vault or ask the person again.
 
-**Saving new logins is experimental.** We tested a live save with pass-cli 2.4.1. After a CLI restart, `wait` saved the login and a second device read back the exact username, email and password. Retrying left one login.
-
-Use [pass-cli](https://developer.proton.me/pass-cli/guides/ai-agents) on the trusted host with access to a dedicated vault. Keep the session and its bootstrap token away from the agent.
+To save a new login, use [pass-cli](https://developer.proton.me/pass-cli/guides/ai-agents) on the trusted host with access to a dedicated vault. Keep the session and its bootstrap token away from the agent.
 
 In pass-cli 2.4.1, `agent create --vault` grants **viewer** access. A viewer can list items but Proton will refuse a new login. For intake, [grant editor access](https://developer.proton.me/pass-cli/reference/agent#agent-access-grant) to just the intake vault. For an existing vault named “Intake”, run these commands in the owner’s session.
 

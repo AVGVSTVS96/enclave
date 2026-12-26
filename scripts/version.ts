@@ -25,4 +25,11 @@ for (const file of versioned) {
   writeFileSync(file, manifest);
 }
 
-execFileSync("git", ["add", ...versioned]);
+const readme = readFileSync("README.md", "utf-8").replace(
+  /npm install --global enclave-link@\S+/u,
+  `npm install --global enclave-link@${version}`,
+);
+
+writeFileSync("README.md", readme);
+
+execFileSync("git", ["add", ...versioned, "README.md"]);
