@@ -32,6 +32,8 @@ claude mcp add enclave -- enclave mcp
 codex mcp add enclave -- enclave mcp
 ```
 
+Use an interactive session for new links. In Codex 0.177.3, the `on-request` approval policy passed the private prompt to the client. The `never` policy declined it automatically. A trusted host can still deliver the link separately.
+
 </details>
 
 <details>

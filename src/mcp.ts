@@ -112,7 +112,7 @@ export const serve = async (
       }
 
       if (result.action === "decline") {
-        const declined = "The person declined the request. Stop here and do not ask again.";
+        const declined = "The client declined the request. Stop here and do not ask again.";
         elicitations.delete(name);
 
         try {
@@ -125,7 +125,7 @@ export const serve = async (
       }
 
       if (result.action !== "accept") {
-        return reply("The person dismissed the request. Stop here unless they ask to resume.");
+        return reply("The prompt was dismissed. Stop here unless the person asks to resume.");
       }
 
       elicitations.set(name, elicitationId);

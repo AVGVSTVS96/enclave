@@ -87,7 +87,7 @@ await test("declining closes the request without giving the agent a link or tell
   const { client, vault, calls } = await connect(t);
   client.setRequestHandler(ElicitRequestSchema, () => ({ action: "decline" }));
   const response = message(await client.callTool(ask));
-  assert.match(response, /declined/u);
+  assert.match(response, /client declined/u);
   assert.doesNotMatch(response, /https?:|wait_for_secret/u);
   assert.deepEqual(calls, ["requests:open", "requests:close"]);
   assert.deepEqual(await vault.list(), []);
@@ -118,7 +118,7 @@ await test("dismissing leaves the request private and pending until the person r
     return { action: "cancel" };
   });
   const response = message(await client.callTool(ask));
-  assert.match(response, /dismissed/u);
+  assert.match(response, /prompt was dismissed/u);
   assert.doesNotMatch(response, /https?:|wait_for_secret/u);
   assert.deepEqual(calls, ["requests:open"]);
   const list = message(await client.callTool({ name: "list_secrets" }));

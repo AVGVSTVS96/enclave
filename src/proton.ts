@@ -164,7 +164,7 @@ export const createLogin = async (shareId: string, name: string, login: Item) =>
   }
 
   throw new Error(
-    `Couldn't confirm creation of ${name} in Proton Pass. Check access and use wait to check again.`,
+    `Couldn't confirm creation of ${name} in Proton Pass. Check for editor access and run wait to look for the login.`,
   );
 };
 

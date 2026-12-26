@@ -132,7 +132,7 @@ for (const failure of ["uncertain", "invalid"]) {
     await setMode(failure);
     await assert.rejects(inbox.wait(name), {
       message:
-        /^Couldn't confirm creation of GitHub in Proton Pass\. Check access and use wait to check again\.$/u,
+        /^Couldn't confirm creation of GitHub in Proton Pass\. Check for editor access and run wait to look for the login\.$/u,
     });
     assert.equal(closed.size, 0);
     await assert.rejects(inbox.ref(name));
