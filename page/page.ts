@@ -4,6 +4,7 @@ import { decode } from "../src/base64url.ts";
 const EMAIL = /^e-?mail$/iu;
 const USERNAME = /^(?:user(?:name)?|login|account)$/iu;
 const LINE_BREAK = /\r\n?|\n/u;
+const FINAL_BREAK = /(?:\r\n?|\n)$/u;
 const WORD_BREAK = /[\s_-]+/u;
 const ACRONYM = /^(?:ssn|pin|cvv|cvc|api|id|url|iban|ein)$/iu;
 const GONE = 410;
@@ -86,7 +87,7 @@ const secretField = (
     clear.hidden = !masked || !multiline;
     input.readOnly = masked && multiline !== "";
     input.required = !multiline;
-    input.placeholder = multiline ? `${multiline.split(LINE_BREAK).length} lines` : "";
+    input.placeholder = multiline ? `${multiline.split(LINE_BREAK).length} lines pasted` : "";
 
     if (!masked && multiline) {
       editor.value = multiline;
@@ -143,11 +144,6 @@ const secretField = (
     forget();
     input.focus();
   });
-  input.addEventListener("keydown", (event) => {
-    if (multiline && (event.key === "Backspace" || event.key === "Delete")) {
-      forget();
-    }
-  });
   input.form?.addEventListener("reset", forget);
 
   return () => multiline || input.value;
@@ -177,7 +173,9 @@ const addField = (field: string, index: number) => {
   }
 
   input.addEventListener("paste", (event) => {
-    if (LINE_BREAK.test(event.clipboardData?.getData("text/plain") ?? "")) {
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+
+    if (LINE_BREAK.test(text.replace(FINAL_BREAK, ""))) {
       event.preventDefault();
       input.setCustomValidity("Paste a single line in this field.");
       input.reportValidity();
@@ -259,12 +257,12 @@ const ask = (askedFor: string, asked: string[], publicKey: Uint8Array<ArrayBuffe
     required(requester.querySelector("bdi"), "bdi").textContent = from;
     requester.hidden = false;
     required(form.querySelector("#trust"), "#trust").textContent =
-      "Anyone can choose the sender’s name. Only send if you know who asked.";
+      "Check who sent the link. The name above isn’t verified.";
   }
 
   if (link.get("to") === "proton") {
     required(form.querySelector("#reuse"), "#reuse").textContent =
-      "The sender says they’ll save your answer in Proton Pass for later use.";
+      "The sender plans to save this in Proton Pass for later use.";
   }
 
   decline.hidden = !canDecline;

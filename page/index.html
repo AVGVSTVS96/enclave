@@ -141,10 +141,6 @@
         #ask .lead {
           margin-bottom: -0.5rem;
         }
-
-        .actions {
-          gap: 0;
-        }
       }
     </style>
     <style>
@@ -156,10 +152,10 @@
       <form id="ask" autocomplete="off">
         <p class="lead">Private request<span id="requester" hidden> from <bdi></bdi></span></p>
         <h1 id="name" dir="auto"></h1>
-        <p class="notice" id="trust">Only send if you expected this request and trust the sender.</p>
+        <p class="notice" id="trust">Only send if you know who asked.</p>
         <div id="fields"></div>
         <div class="actions">
-          <p class="notice">One reply per link. <span id="reuse">Whoever asked can save and reuse your answer.</span></p>
+          <p class="notice">One reply per link. <span id="reuse">The recipient can save and reuse your answer.</span></p>
           <button class="send" type="submit">Lock and send</button>
           <button class="decline" type="submit" formnovalidate hidden>Decline request</button>
           <p class="error" role="alert" hidden></p>
@@ -201,8 +197,8 @@
           </li>
           <li class="relay">
             <b>relay</b>
-            <span data-show="ask">encrypted data only</span>
-            <span data-show="sent"><span class="bytes"></span> encrypted bytes</span>
+            <span data-show="ask">locked reply</span>
+            <span data-show="sent"><span class="bytes"></span> locked bytes</span>
             <span data-show="gone">link closed</span>
           </li>
           <li class="agent">
@@ -211,7 +207,7 @@
             <mark data-show="sent">can collect it</mark>
           </li>
         </ol>
-        <p class="spec"><span data-show="sent"><span class="bytes"></span> encrypted bytes</span> <span>HPKE · X25519 · AES-128-GCM</span></p>
+        <p class="spec"><span data-show="sent"><span class="bytes"></span> locked bytes</span> <span>HPKE · X25519 · AES-128-GCM</span></p>
       </footer>
     </main>
 

@@ -68,11 +68,16 @@ async function check(theme) {
 
   await open("v=2&to=proton&" + fields)
   assert.match(await page.$eval("#reuse", node => node.textContent), /Proton Pass/)
-  await page.$eval("#field-1", input => {
+  const paste = (field, value) => page.$eval(field, (input, text) => {
     const clipboardData = new DataTransfer()
-    clipboardData.setData("text/plain", "first\nsecond")
-    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true }))
-  })
+    clipboardData.setData("text/plain", text)
+    return input.dispatchEvent(new ClipboardEvent("paste", { clipboardData, cancelable: true }))
+  }, value)
+  assert.equal(await paste("#field-0", "alex@example.com\r\n"), true)
+  assert.equal(await paste("#field-0", "one@example.com\ntwo@example.com"), false)
+  await page.type("#field-0", "alex@example.com")
+  assert.equal(await page.$eval("#field-0", input => input.checkValidity()), true)
+  assert.equal(await paste("#field-1", "first\nsecond"), false)
   assert.equal(await page.$eval("#field-1", input => input.value), "")
   await page.click("#fields button.reveal:not([hidden])")
   assert.equal(await page.$eval("#field-1", input => input.value), "first\nsecond")
