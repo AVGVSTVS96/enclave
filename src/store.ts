@@ -12,8 +12,13 @@ const itemSchema = z.record(z.string(), z.string());
 
 export type Item = Record<string, string>;
 
-export const parseItem = (json: string): Item | undefined =>
-  itemSchema.safeParse(JSON.parse(json)).data;
+export const parseItem = (json: string): Item | undefined => {
+  try {
+    return itemSchema.safeParse(JSON.parse(json)).data;
+  } catch {
+    return undefined;
+  }
+};
 
 interface KeyPair {
   publicKey: Uint8Array<ArrayBuffer>;

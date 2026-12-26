@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createPrivateKey } from "node:crypto";
 import { once } from "node:events";
 import { text as readText } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
 
 import { decode as unpack } from "@msgpack/msgpack";
 import * as z from "zod";
@@ -60,19 +61,25 @@ export type Passkey = ReturnType<typeof parsePasskey>;
 
 const renamed = new Map([["totp_uri", "totp"]]);
 
-const passCli = async (args: string[]) => {
+const passCli = async (args: string[], input = "") => {
   const child = spawn(process.env.ENCLAVE_PASS_CLI ?? "pass-cli", args, {
-    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      PROTON_PASS_AGENT_REASON:
+        process.env.PROTON_PASS_AGENT_REASON ?? `Enclave ${args.slice(0, 2).join(" ")}`,
+    },
+    stdio: ["pipe", "pipe", "ignore"],
+    timeout: 60_000,
   });
 
-  const [stdout, stderr] = await Promise.all([
+  const [stdout] = await Promise.all([
     readText(child.stdout),
-    readText(child.stderr),
+    pipeline([input], child.stdin),
     once(child, "close"),
   ]);
 
   if (child.exitCode !== 0) {
-    throw new Error(stderr.trim() === "" ? `exit code ${String(child.exitCode)}` : stderr);
+    throw new Error("pass-cli failed");
   }
 
   return stdout;
@@ -81,12 +88,10 @@ const passCli = async (args: string[]) => {
 const pass = async <T>(args: string[], schema: z.ZodType<T>): Promise<T> => {
   try {
     return schema.parse(JSON.parse(await passCli(args)));
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-
+  } catch {
+    // WHY: stderr and parse errors can contain vault contents.
     throw new Error(
-      `pass-cli ${args.slice(0, 2).join(" ")} failed (is it signed in? pass-cli info): ${detail.trim()}`,
-      { cause: error },
+      `pass-cli ${args.slice(0, 2).join(" ")} failed. Check access with pass-cli info.`,
     );
   }
 };
@@ -111,6 +116,87 @@ export const readProton = async (vault: string) => {
   );
 
   return items.map((item) => ({ id: `${item.share_id}/${item.id}`, vault, content: item.content }));
+};
+
+// https://github.com/protonpass/pass-cli/blob/2.4.1/pass/src/utils.rs#L45-L47
+const PROTON_ID = /^[\w-]{86}==$/u;
+
+export const isProtonId = (value: string) => PROTON_ID.test(value);
+
+export const findLogins = async (shareId: string, name: string) => {
+  const login = z.object({
+    id: z.string().refine(isProtonId),
+    share_id: z.literal(shareId),
+    title: z.string(),
+    state: z.literal("Active"),
+    item_type: z.literal("login"),
+  });
+
+  const { items } = await pass(
+    [
+      "item",
+      "list",
+      `--share-id=${shareId}`,
+      "--filter-type=login",
+      "--filter-state=active",
+      "--output=json",
+    ],
+    z.object({ items: z.array(login) }),
+  );
+
+  return items.filter((item) => item.title === name).map((item) => item.id);
+};
+
+export const createLogin = async (shareId: string, name: string, login: Item) => {
+  try {
+    const output = await passCli(
+      ["item", "create", "login", `--share-id=${shareId}`, "--from-template", "-"],
+      JSON.stringify({ title: name, ...login, urls: [] }),
+    );
+
+    const id = output.trim();
+
+    if (isProtonId(id)) {
+      return id;
+    }
+  } catch {
+    // WHY: Creation can succeed before pass-cli reports the new ID.
+  }
+
+  throw new Error(
+    `Couldn't confirm creation of ${name} in Proton Pass. Check access and use wait to check again.`,
+  );
+};
+
+export const matchesLogin = async (shareId: string, id: string, name: string, expected: Item) => {
+  const { item } = await pass(
+    ["item", "view", `--share-id=${shareId}`, `--item-id=${id}`, "--output=json"],
+    z.object({
+      item: z.object({
+        id: z.literal(id),
+        share_id: z.literal(shareId),
+        state: z.literal("Active"),
+        content: z.object({
+          title: z.literal(name),
+          content: z.object({
+            Login: z.object({
+              password: z.string(),
+              username: z.string().nullish(),
+              email: z.string().nullish(),
+            }),
+          }),
+        }),
+      }),
+    }),
+  );
+
+  const { password, username, email } = item.content.content.Login;
+
+  return (
+    password === expected.password &&
+    (username ?? "") === (expected.username ?? "") &&
+    (email ?? "") === (expected.email ?? "")
+  );
 };
 
 export type ProtonEntry = Awaited<ReturnType<typeof readProton>>[number];

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 export const unlessMissing = async <T>(read: Promise<T>): Promise<T | undefined> => {
@@ -24,4 +24,16 @@ export const writeAtomically = async (file: string, data: string | Uint8Array) =
     await rm(temporary, { force: true });
     throw error;
   }
+};
+
+export const jsonNames = async (dir: string) => {
+  const entries = (await unlessMissing(readdir(dir))) ?? [];
+
+  return entries.flatMap((entry) => {
+    try {
+      return entry.endsWith(".json") ? [decodeURIComponent(entry.slice(0, -5))] : [];
+    } catch {
+      return [];
+    }
+  });
 };

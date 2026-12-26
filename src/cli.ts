@@ -5,28 +5,52 @@ import { text } from "node:stream/consumers";
 import * as z from "zod";
 
 import { parseSignRequest } from "./passkey.ts";
-import { formatItem, vault } from "./vault.ts";
+import { openProton } from "./proton-inbox.ts";
+import { formatItem } from "./requests.ts";
+import { vault } from "./vault.ts";
 
 const usage = `enclave: ask for a secret by one-time link and keep it out of chat
 
   enclave ask <name> [field...]          print a link asking for <name> (fields default to password)
   enclave wait <name>                    wait for the answer and save it to the vault
   enclave cancel <name>                  close a pending link and discard any uncollected answer
-  enclave run VAR=<name>/<field>... cmd  run cmd with secrets in its environment, hidden in its output
+  enclave list [search]                  saved and pending fields matching a name or site
+  enclave mcp [--allow-run] [--allow-passkey]  serve MCP over stdio
+  enclave --version                      print the version
+
+With ENCLAVE_PROTON_SHARE set to a Proton Pass share ID, ask for a password, key or token,
+optionally with username or email. wait creates a new login in that share.
+  enclave ref <name> [field]             print its pass:// reference
+  enclave forget <name>                  clear its local reference or write attempt, keeping the login
+
+With the local vault (default):
+  enclave run VAR=<name>/<field>... cmd  give a trusted command secrets in its environment
   enclave get <name> <field>             print a saved value, for a pipe or $(...)
   enclave save <name> <field>            save a value piped in, like a token you just made
   enclave passkey <name> [field]         let the browser sign in with a saved passkey, once, in the next 5 minutes
   enclave sign                           sign a passkey request from the browser extension (JSON on stdin)
   enclave import proton [vault...]       copy Proton Pass in through pass-cli: every vault, or the ones named
-  enclave list [search]                  saved and pending fields matching a name or site
   enclave rm <name>                      delete a saved item
-  enclave mcp [--allow-run]              serve MCP over stdio. --allow-run grants shell access
-  enclave --version                      print the version
+
+For trusted local MCP clients only, --allow-run grants shell access and --allow-passkey
+allows sign-in. Neither option is available with Proton Pass.
 
 A field named totp holds a 2FA setup key, and get gives its current code. A field named passkey
 holds a passkey: enclave signs with it and keeps its key.
 ENCLAVE_FROM names who's asking on the page, ENCLAVE_HOME holds the vault (~/.enclave),
 and ENCLAVE_RELAY points at a self-hosted relay.`;
+
+const shareId = process.env.ENCLAVE_PROTON_SHARE;
+
+const proton = () => {
+  if (shareId === undefined) {
+    throw new Error("Set ENCLAVE_PROTON_SHARE to a Proton Pass share ID first.");
+  }
+
+  return openProton({ shareId });
+};
+
+const inbox = () => (shareId === undefined ? vault : proton());
 
 const help = new Set(["help", "--help", "-h"]);
 const VARIABLE_ASSIGNMENT = /^[A-Za-z_]\w*=/u;
@@ -49,7 +73,7 @@ const ask: Command = async (name, rest) => {
     return false;
   }
 
-  const request = await vault.ask(name, rest.length > 0 ? rest : undefined);
+  const request = await inbox().ask(name, rest.length > 0 ? rest : undefined);
 
   console.log(request.url);
   console.error(
@@ -64,9 +88,11 @@ const wait: Command = async (name) => {
     return false;
   }
 
-  const fields = await vault.wait(name);
+  const fields = await inbox().wait(name);
 
-  console.log(`saved ${name}: ${fields.join(", ")}`);
+  console.log(
+    `saved ${name}${shareId === undefined ? "" : " in Proton Pass"}: ${fields.join(", ")}`,
+  );
 
   return true;
 };
@@ -76,7 +102,7 @@ const cancel: Command = async (name) => {
     return false;
   }
 
-  await vault.cancel(name);
+  await inbox().cancel(name);
   console.log(`cancelled the request for ${name}`);
 
   return true;
@@ -179,7 +205,7 @@ const importFrom: Command = async (name, rest) => {
 const list: Command = async (name, rest) => {
   const search = [name, ...rest].join(" ").trim();
 
-  for (const item of await vault.list(search === "" ? undefined : search)) {
+  for (const item of await inbox().list(search === "" ? undefined : search)) {
     console.log(formatItem(item));
   }
 
@@ -196,14 +222,40 @@ const rm: Command = async (name) => {
   return true;
 };
 
+const ref: Command = async (name, rest) => {
+  if (name === undefined || rest.length > 1) {
+    return false;
+  }
+
+  console.log(await proton().ref(name, rest[0]));
+
+  return true;
+};
+
+const forget: Command = async (name, rest) => {
+  if (name === undefined || rest.length > 0) {
+    return false;
+  }
+
+  await proton().forget(name);
+  console.log(`cleared the local reference for ${name}. Proton Pass is unchanged.`);
+
+  return true;
+};
+
 const mcp: Command = async (option, rest) => {
-  if ((option !== undefined && option !== "--allow-run") || rest.length > 0) {
+  const flags = option === undefined ? [] : [option, ...rest];
+
+  if (!flags.every((flag) => flag === "--allow-run" || flag === "--allow-passkey")) {
     return false;
   }
 
   const { serve } = await import("./mcp.ts");
 
-  await serve(vault, { allowRun: option === "--allow-run" });
+  await serve(inbox(), {
+    allowRun: flags.includes("--allow-run"),
+    allowPasskey: flags.includes("--allow-passkey"),
+  });
 
   return true;
 };
@@ -211,17 +263,21 @@ const mcp: Command = async (option, rest) => {
 const commands = new Map<string, Command>([
   ["ask", ask],
   ["cancel", cancel],
+  ["forget", forget],
   ["get", get],
   ["import", importFrom],
   ["list", list],
   ["mcp", mcp],
   ["passkey", passkey],
+  ["ref", ref],
   ["rm", rm],
   ["run", run],
   ["save", save],
   ["sign", sign],
   ["wait", wait],
 ]);
+
+const localOnly = new Set(["get", "import", "passkey", "rm", "run", "save", "sign"]);
 
 const main = async (command: string | undefined, name: string | undefined, rest: string[]) => {
   if (command === undefined || help.has(command) || help.has(name ?? "")) {
@@ -238,6 +294,12 @@ const main = async (command: string | undefined, name: string | undefined, rest:
 
   if (name?.startsWith("-") === true && command !== "mcp") {
     throw new Error(`there's no ${name} option; enclave --help lists what there is`);
+  }
+
+  if (shareId !== undefined && localOnly.has(command)) {
+    throw new Error(
+      `${command} is only available for the local vault. ENCLAVE_PROTON_SHARE is set.`,
+    );
   }
 
   const handled = (await commands.get(command)?.(name, rest)) ?? false;

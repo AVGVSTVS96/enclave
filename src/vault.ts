@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
 
 import * as z from "zod";
@@ -11,17 +10,15 @@ import { accepts, signAssertion } from "./passkey.ts";
 import type { SignRequest } from "./passkey.ts";
 import { importFromProton } from "./proton-import.ts";
 import { parsePasskey } from "./proton.ts";
-import { openRequests } from "./requests.ts";
+import { defaultHome, openRequests } from "./requests.ts";
+import type { ListedItem, RequestOptions } from "./requests.ts";
 import { runWithSecrets } from "./run.ts";
 import type { Stdio } from "./run.ts";
 import { Store } from "./store.ts";
 import type { Item } from "./store.ts";
 import { totp } from "./totp.ts";
 
-export interface VaultOptions {
-  from?: string | undefined;
-  home?: string;
-  relay?: string;
+export interface VaultOptions extends RequestOptions {
   store?: ItemStore;
 }
 
@@ -29,22 +26,8 @@ export type ItemStore = Pick<Store, "get" | "put" | "remove" | "names">;
 
 export type { Request } from "./requests.ts";
 
-interface ListedItem {
-  name: string;
-  fields: string[];
-  pending?: string[];
-}
-
-export const formatItem = ({ name, fields, pending }: ListedItem) => {
-  const saved = fields.join(", ");
-  const status = pending ? `(pending: ${pending.join(", ")})` : "";
-
-  return `${name}: ${[saved, status].filter(Boolean).join(" ")}`;
-};
-
 const armSchema = z.object({ name: z.string().min(1), field: z.string(), until: z.number() });
 
-const hostedRelay = "https://moonlit-lynx-37.convex.cloud";
 const SITE_FIELD = /^(?:urls?|website|original login uri)(?: \d+)?$/u;
 const WHITESPACE = /\s+/u;
 const SECRET_KIND = /^(?<kind>totp|passkey)(?: \d+)?$/u;
@@ -78,16 +61,17 @@ const claim = async (file: string) => {
 };
 
 export const openVault = ({
-  from = process.env.ENCLAVE_FROM,
-  home = process.env.ENCLAVE_HOME ?? path.join(homedir(), ".enclave"),
-  relay = process.env.ENCLAVE_RELAY ?? hostedRelay,
+  home = defaultHome(),
   store = new Store(home),
+  ...options
 }: VaultOptions = {}) => {
   const update = async (name: string, fields: Item) => {
-    await store.put(name, { ...(await store.get(name)), ...fields });
+    await withVaultLock(home, async () => {
+      await store.put(name, { ...(await store.get(name)), ...fields });
+    });
   };
 
-  const { ask, wait, cancel, pendingFields } = openRequests(home, relay, from, update);
+  const { ask, wait, cancel, pendingFields } = openRequests({ ...options, home, save: update });
   const armed = path.join(home, "armed");
 
   const armFiles = async () => {
@@ -201,9 +185,7 @@ export const openVault = ({
   };
 
   const save = async (name: string, field: string, value: string) => {
-    await withVaultLock(home, async () => {
-      await update(name, { [field]: value });
-    });
+    await update(name, { [field]: value });
   };
 
   const remove = async (name: string) => {

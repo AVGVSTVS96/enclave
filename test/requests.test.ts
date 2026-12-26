@@ -3,7 +3,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
+import { withRequestLock } from "../src/lock.ts";
 import { Store } from "../src/store.ts";
 import { openVault } from "../src/vault.ts";
 import { mockRelay } from "./relay.ts";
@@ -97,6 +99,18 @@ await test("a pending file from before resumable URLs can still be collected", a
   assert.equal(await vault.get("Example", "password"), "legacy");
 });
 
+await test("an encrypted refusal closes the link without changing a saved item", async (t) => {
+  const { vault, submit, closed } = await setup(t);
+  await vault.save("Example", "password", "existing");
+  const { url } = await vault.ask("Example");
+  assert.equal(new URLSearchParams(new URL(url).hash.slice(1)).get("v"), "2");
+  await submit(url, {});
+  await assert.rejects(vault.wait("Example"), /declined.*do not ask again/u);
+  assert.equal(closed.size, 1);
+  assert.equal(await vault.get("Example", "password"), "existing");
+  await assert.rejects(vault.wait("Example"), /nothing asked/u);
+});
+
 await test("the deadline applies even when a relay query is cached or cleanup is late", async (t) => {
   const { home, relay, expireAt, submit } = await mockRelay(t);
   const vault = openVault({ home, relay });
@@ -122,4 +136,58 @@ await test("a fast host clock cannot erase a live pending key or a filled answer
   await assert.rejects(vault.ask("Example"), /wait/u);
   await vault.wait("Example");
   assert.equal(await vault.get("Example", "password"), "on time");
+});
+
+await test("after a failed cancellation only the host can retry closure", async (t) => {
+  const { home, relay, submit, failClose, closed } = await mockRelay(t);
+  const vault = openVault({ home, relay });
+  const first = await vault.ask("Example");
+  failClose(new Error("offline"));
+  await assert.rejects(first.cancel(), /offline/u);
+  assert.equal(closed.size, 0);
+  const restarted = openVault({ home, relay });
+  await assert.rejects(restarted.ask("Example"), /cancelled/u);
+  await assert.rejects(restarted.wait("Example"), /cancelled/u);
+  await submit(first.url, { password: "too late" });
+  await assert.rejects(first.wait(), /no longer pending/u);
+  assert.deepEqual(await vault.list(), []);
+  failClose();
+  await restarted.cancel("Example");
+  assert.equal(closed.size, 1);
+  const replacement = await restarted.ask("Example");
+  assert.notEqual(replacement.url, first.url);
+});
+
+await test("a cancelled pickup queued behind another writer leaves the answer pending", async (t) => {
+  const { home, vault, submit } = await setup(t);
+  const { url } = await vault.ask("Example");
+  await submit(url, { password: "collected later" });
+  const controller = new AbortController();
+
+  const queued = await withRequestLock(home, "Example", async () => {
+    const check = assert.rejects(vault.wait("Example", controller.signal), { name: "AbortError" });
+    await delay(50);
+    controller.abort();
+
+    return { check };
+  });
+
+  await queued.check;
+  await assert.rejects(vault.get("Example", "password"));
+  await vault.wait("Example");
+  assert.equal(await vault.get("Example", "password"), "collected later");
+});
+
+await test("corrupt pending files neither hide other items nor allow silent replacement", async (t) => {
+  const { home, vault, pending } = await setup(t);
+  await vault.ask("Example");
+  await vault.save("Other", "key", "sample");
+  await writeFile(pending, "private contents");
+  await writeFile(path.join(home, "pending", "%wrong.json"), "");
+  assert.deepEqual(await vault.list(), [{ name: "Other", fields: ["key"] }]);
+  await assert.rejects(vault.ask("Example"), {
+    message:
+      /^Couldn't read the pending request for Example\. Check the file before replacing it\.$/u,
+  });
+  assert.equal(await readFile(pending, "utf-8"), "private contents");
 });

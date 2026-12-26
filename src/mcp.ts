@@ -7,46 +7,40 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import * as z from "zod";
 
 import packageJson from "../package.json" with { type: "json" };
-import { formatItem } from "./vault.ts";
+import type { ProtonInbox } from "./proton-inbox.ts";
+import { formatItem, RequestDeclinedError } from "./requests.ts";
 import type { Vault } from "./vault.ts";
 
 const instructions =
-  "Check list_secrets for saved and pending fields first. Ask for secrets with request_secret, never in chat. Call wait_for_secret to save an answer only when the request tells you to. Use sign_in_with_passkey for one sign-in with a saved passkey.";
-
-const waitPatiently = async (
-  vault: Vault,
-  name: string,
-  signal: AbortSignal,
-  patience: AbortSignal,
-): Promise<string[] | undefined> => {
-  let fields: string[] | undefined;
-
-  try {
-    fields = await vault.wait(name, signal);
-  } catch (error) {
-    if (!patience.aborted) {
-      throw error;
-    }
-  }
-
-  return fields;
-};
+  "Check list_secrets first. Resume a pending request with wait_for_secret if the person accepted it. Ask for missing secrets with request_secret, never in chat. Stop if the person declines or dismisses the request. Only the host can cancel a pending link.";
 
 const reply = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
 export const serve = async (
-  vault: Vault,
+  vault: Vault | ProtonInbox,
   {
     allowRun = false,
+    allowPasskey = false,
     transport = new StdioServerTransport(),
-  }: { allowRun?: boolean; transport?: Transport } = {},
+  }: { allowRun?: boolean; allowPasskey?: boolean; transport?: Transport } = {},
 ) => {
+  const proton = "ref" in vault;
+
+  if (proton && (allowRun || allowPasskey)) {
+    throw new Error("Proton Pass only supports request, wait and list over MCP.");
+  }
+
   const server = new McpServer(
     { name: "enclave", version: packageJson.version },
     {
-      instructions: allowRun
-        ? `${instructions} run_with_secrets runs a local command with saved secrets.`
-        : instructions,
+      instructions: [
+        instructions,
+        proton && "New logins are saved to Proton Pass. Only this inbox is listed.",
+        allowRun && "run_with_secrets runs a local command with saved secrets.",
+        allowPasskey && "Use sign_in_with_passkey for one sign-in with a saved passkey.",
+      ]
+        .filter(Boolean)
+        .join(" "),
     },
   );
 
@@ -56,8 +50,9 @@ export const serve = async (
     "request_secret",
     {
       title: "Ask for a secret",
-      description:
-        "Ask for a password, API key, 2FA key or other secret by one-time link. The person's browser locks the answer for this vault. If they decline or dismiss the request, stop.",
+      description: proton
+        ? "Ask by one-time link to create a new login in the configured Proton Pass vault."
+        : "Ask for a password, API key, 2FA key or other secret by one-time link.",
       inputSchema: {
         name: z
           .string()
@@ -68,7 +63,9 @@ export const serve = async (
           .array(z.string())
           .optional()
           .describe(
-            'What to ask for, like ["email", "password"]. Defaults to ["password"]. A field named "totp" asks for a 2FA setup key.',
+            proton
+              ? "One of password, key or token, optionally with username or email. Defaults to password."
+              : 'What to ask for, like ["email", "password"]. Defaults to ["password"]. A field named "totp" asks for a 2FA setup key.',
           ),
       },
       annotations: { openWorldHint: true },
@@ -124,23 +121,29 @@ export const serve = async (
     {
       title: "Wait for a secret",
       description:
-        "Wait until the person sends the secret from request_secret, then save it to the vault. It returns the moment they tap Send. After 25 minutes it returns so you can call it again, and the link stays open for 24 hours.",
+        "Collect and save the answer to request_secret. Returns field names only. If still waiting after 45 seconds, resume with the same name. Requests expire 24 hours after creation.",
       inputSchema: { name: z.string().describe("The name given to request_secret") },
     },
     async ({ name }, { signal }) => {
-      const patience = AbortSignal.timeout(25 * 60_000);
+      const patience = AbortSignal.timeout(45_000);
+      let message: string;
 
-      const fields = await waitPatiently(
-        vault,
-        name,
-        AbortSignal.any([signal, patience]),
-        patience,
-      );
+      try {
+        const fields = await vault.wait(name, AbortSignal.any([signal, patience]));
 
-      if (!fields) {
-        return reply(
-          `${name} isn't filled in yet. The link stays open; call wait_for_secret again to keep waiting.`,
-        );
+        message = `Saved ${name}: ${fields.join(", ")}.`;
+      } catch (error) {
+        if (patience.aborted && error === patience.reason) {
+          return reply(
+            `Still waiting for ${name}. Resume with wait_for_secret when the person is ready.`,
+          );
+        }
+
+        if (!(error instanceof RequestDeclinedError)) {
+          throw error;
+        }
+
+        ({ message } = error);
       }
 
       const elicitationId = elicitations.get(name);
@@ -151,11 +154,11 @@ export const serve = async (
 
       elicitations.delete(name);
 
-      return reply(`Saved ${name}: ${fields.join(", ")}.`);
+      return reply(message);
     },
   );
 
-  if (allowRun) {
+  if (allowRun && "run" in vault) {
     server.registerTool(
       "run_with_secrets",
       {
@@ -195,26 +198,28 @@ export const serve = async (
     );
   }
 
-  server.registerTool(
-    "sign_in_with_passkey",
-    {
-      title: "Sign in with a passkey",
-      description:
-        "Let the browser sign in once with a saved passkey, in the next 5 minutes. Call it, then click the site's passkey sign-in: enclave's browser extension asks the vault to sign, and the passkey's key stays in the vault.",
-      inputSchema: {
-        name: z.string().describe("The saved item with the passkey"),
-        field: z.string().optional().describe('The field holding it. Defaults to "passkey".'),
+  if (allowPasskey && "passkey" in vault) {
+    server.registerTool(
+      "sign_in_with_passkey",
+      {
+        title: "Sign in with a passkey",
+        description:
+          "Let the browser sign in once with a saved passkey, in the next 5 minutes. Call it, then click the site's passkey sign-in: enclave's browser extension asks the vault to sign, and the passkey's key stays in the vault.",
+        inputSchema: {
+          name: z.string().describe("The saved item with the passkey"),
+          field: z.string().optional().describe('The field holding it. Defaults to "passkey".'),
+        },
+        annotations: { openWorldHint: true },
       },
-      annotations: { openWorldHint: true },
-    },
-    async ({ name, field }) => {
-      await vault.passkey(name, field);
+      async ({ name, field }) => {
+        await vault.passkey(name, field);
 
-      return reply(
-        `${name}'s passkey is ready for 5 minutes. Click the site's passkey sign-in now.`,
-      );
-    },
-  );
+        return reply(
+          `${name}'s passkey is ready for 5 minutes. Click the site's passkey sign-in now.`,
+        );
+      },
+    );
+  }
 
   server.registerTool(
     "list_secrets",
@@ -223,7 +228,10 @@ export const serve = async (
       description:
         "List saved and pending fields by name, without values or links. Check here before asking the person for something.",
       inputSchema: {
-        search: z.string().optional().describe('A name or website to match, like "github"'),
+        search: z
+          .string()
+          .optional()
+          .describe(proton ? "A name to match" : 'A name or website to match, like "github"'),
       },
       annotations: { readOnlyHint: true },
     },
@@ -236,7 +244,7 @@ export const serve = async (
 
       return reply(
         search === undefined || search === ""
-          ? "The vault is empty."
+          ? "No saved or pending items here."
           : `Nothing matches ${search}.`,
       );
     },

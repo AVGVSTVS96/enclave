@@ -91,7 +91,7 @@ export const mockRelay = async (t: TestContext) => {
     currentTime = now;
   };
 
-  const failClose = (error: Error) => {
+  const failClose = (error?: Error) => {
     closeError = error;
   };
 
