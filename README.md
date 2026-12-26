@@ -5,12 +5,16 @@
   </picture>
 </h1>
 
-Your AI agent needs your Netflix password. Instead of asking in chat, it sends you a link. You type the password (or your password manager fills it) and tap **Send**. It's locked in your browser before it leaves, so only your agent can open it. The agent keeps it in a vault of its own, next to 2FA codes and passkeys, and uses it later without seeing it.
+Your agent needs a password. You open a link on your phone, fill in the form and tap **Lock and send**. Your browser encrypts the answer before it leaves. You don’t need an app or account to reply.
+
+The host running enclave can collect the answer after a restart. Save a new login in [Proton Pass](#proton-pass) or use the built-in [local vault](#local-vault) for trusted programs.
+
+**Already have the credential?** Skip the link. [Give the agent one approved job](#let-an-agent-use-a-credential) that uses the existing login.
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/ledger-dark.png" />
-    <img src="assets/ledger-light.png" width="300" alt="The enclave page in the ledger theme: hex is asking for Netflix, with email and password fields, a Send to hex button, and a ledger showing who holds the secret" />
+    <img src="assets/ledger-light.png" width="300" alt="A Netflix request in the ledger theme with email and password fields and the choice to send or decline" />
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/field-dark.png" />
@@ -18,378 +22,170 @@ Your AI agent needs your Netflix password. Instead of asking in chat, it sends y
   </picture>
 </p>
 
-```
-hex   I need your Netflix login to finish this: https://moonlit-lynx-37.convex.site/k3Jd8vQ2…
-you   open it, type, tap Send
-hex   saved Netflix: email, password
+## Try it
+
+This is the **0.3.0 source candidate**. The published 0.2.14 MCP server still exposes commands by default. Use this checkout with a [matching relay and page](#host-your-own) for phone declines and server-side deadlines.
+
+On a trusted host, use Bun and a recent Node.js with TypeScript support.
+
+```sh
+bun install --frozen-lockfile
+bun run build
+node dist/enclave.js ask GitHub token
+# Deliver the full link privately, outside the model’s conversation.
+node dist/enclave.js wait GitHub
+node dist/enclave.js list GitHub
 ```
 
-It works out of the box with a hosted relay. No accounts, no keys to set up, nothing for the person to install.
+This example saves locally. To use Proton Pass, [set the destination](#proton-pass) **before** asking. Below, `enclave` stands for `node /path/to/dist/enclave.js`. Released builds of `enclave-link` run on Node.js 22 or newer.
+
+## Ask once
+
+- `enclave ask Netflix email password` opens a request. The default field is `password`. Share the full link, including everything after `#`. The first reply wins. Submit and collect within 24 hours of creation.
+- `enclave wait Netflix` collects it and reports only the field names. Restart the command with the same home and destination after an interruption. A decline ends the request. Stop there.
+- `enclave list [search]` shows saved and pending fields. Asking for the same fields on an unanswered request returns the original link without extending it. A submitted answer or different field list blocks replacement.
+- `enclave cancel Netflix` discards an uncollected reply and closes the link. If the relay is unavailable, the local key is discarded and the link may still appear open. Retry `cancel` to finish closing it.
+
+Set `ENCLAVE_HOME` to a persistent private directory (default `~/.enclave`), `ENCLAVE_FROM` to the name shown on the form, and `ENCLAVE_RELAY` to override the hosted relay. Sender names are self-reported.
+
+## Proton Pass
+
+If a credential already exists, use its [ID-based reference](https://developer.proton.me/pass-cli/reference/secret-references) directly in the approved job. There’s no reason to copy a whole vault or ask the person again.
+
+For a missing credential, configure the **trusted host** with [pass-cli](https://developer.proton.me/pass-cli/guides/ai-agents) and a session restricted to a dedicated vault. It needs permission to list, read and create logins there. Keep that session and any bootstrap token away from the agent. Offline tests exercised pass-cli 2.4.1 command handlers with simulated storage. Authentication and live writes still need verification with a disposable share.
+
+```sh
+pass-cli vault list
+export ENCLAVE_PROTON_SHARE='paste the share ID here, including the final =='
+enclave ask GitHub token
+enclave wait GitHub
+enclave ref GitHub          # pass://<share-id>/<item-id>/password
+```
+
+Keep the same `ENCLAVE_HOME` and `ENCLAVE_PROTON_SHARE` in the job’s configuration across restarts. An empty or invalid ID fails. With the variable unset, the CLI uses the local vault and cannot see Proton requests.
+
+- Ask for one of `password`, `token` or `key`, optionally with `username` or `email`. The host passes the answer to [login creation](https://developer.proton.me/pass-cli/reference/item-create) on stdin. All three secret names map to the login’s password field. Use `enclave ref GitHub username` for a requested username.
+- After pickup, enclave keeps the field names, item ID and a request identifier under `inbox/<share-id>/`. The host handles plaintext in memory. `list` shows this inbox only. It doesn’t query the vault for fresh values or confirm that an item still exists.
+- An existing matching title blocks creation. Rotate the value in Proton Pass. `enclave forget GitHub` clears the local reference or record of an attempted write. It leaves the Proton login alone.
+
+**If a write is interrupted**, retry `wait`. It checks for one active, matching login and verifies the submitted fields before adopting its ID. It will never repeat an uncertain create on its own. If confirmation fails, inspect the dedicated vault. Use `forget` only after checking the result. Then `cancel` the pending request, or retry `wait` before expiry if you verified there was no write.
+
+## Let an agent use a credential
+
+A shell on the vault account can read its credentials. Keep the model on a separate account or machine. The trusted host controls the link, its delivery, the password manager session and every command that can use it.
+
+```text
+person ── locked reply ──▶ relay ──▶ trusted host ──▶ Proton Pass
+                                         │                │
+agent ── request count ──▶ socket ──▶ approved job ◀──────┘
+agent ◀────────────── 17 open issues and pull requests
+```
+
+[The Linux example](examples/) exposes one socket. A member of the approved group can ask for the open issue and pull request count in one repository until a deadline. It reads an existing Proton Pass or 1Password login by ID, or picks up a missing token into Proton Pass. The agent gets only a number. It cannot choose a URL or pass a command.
+
+Approving a job and saving a login are separate decisions. Enclave resumes pickup. Your runner must restart the job and handle duplicate effects. Keep its configuration, code and environment outside the agent’s control.
 
 ## Set up your agent
 
-**Agents with a shell** (Claude Code, Codex, Cursor, Gemini CLI, OpenCode and [30 more](https://github.com/vercel-labs/skills)) get it as a skill:
+Use the [skill](skills/enclave/SKILL.md) for a trusted shell or [connect an MCP client](docs/clients.md) with `enclave mcp` over stdio. For isolated agents, keep the **client that presents links** on the trusted side too. The model must have no control over the link the person opens. Anyone who sees it can answer first or substitute a link of their own.
 
-```sh
-npx skills add AVGVSTVS96/enclave
-```
-
-It runs enclave with `npx`, so there's nothing else to install.
-
-**Agents that use MCP** get the same thing as tools. Add the server below, and add this line to the agent's instructions, because tools alone don't stop a model from asking in chat:
-
-> When you need a password, API key or other secret, ask for it with the enclave tools rather than in chat.
-
-<details>
-<summary><b>Claude Code</b></summary>
-
-```sh
-/plugin marketplace add AVGVSTVS96/enclave
-/plugin install enclave@enclave
-```
-
-Or as MCP tools:
-
-```sh
-claude mcp add enclave -- npx -y enclave-link mcp
-```
-
-</details>
-
-<details>
-<summary><b>Codex</b></summary>
-
-```sh
-codex mcp add enclave -- npx -y enclave-link mcp
-```
-
-Codex stops a tool after 60 seconds by default, and `wait_for_secret` can wait 25 minutes, so add this under `[mcp_servers.enclave]` in `~/.codex/config.toml`:
-
-```toml
-tool_timeout_sec = 1800
-```
-
-</details>
-
-<details>
-<summary><b>Cursor, Claude Desktop, Windsurf, Cline, Roo Code, Kiro, Junie, Factory</b></summary>
-
-They all take the same JSON:
-
-```json
-{
-  "mcpServers": {
-    "enclave": { "command": "npx", "args": ["-y", "enclave-link", "mcp"] }
-  }
-}
-```
-
-| App | Where it goes |
+| Default MCP tool | Behavior |
 | --- | --- |
-| Cursor | `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project |
-| Claude Desktop | Settings → Developer → Edit Config |
-| Windsurf | `~/.codeium/windsurf/mcp_config.json` |
-| Cline | MCP Servers → Configure MCP Servers |
-| Roo Code | `.roo/mcp.json` |
-| Kiro | `~/.kiro/settings/mcp.json` |
-| JetBrains Junie | `~/.junie/mcp/mcp.json` |
-| Factory | `~/.factory/mcp.json` |
+| `list_secrets` | Lists names and fields, including pending requests. In Proton mode it shows only this inbox. |
+| `request_secret` | Requires a private URL prompt. If unsupported, it stops before opening a link. The host can deliver one directly. |
+| `wait_for_secret` | Collects a reply, reports a decline or returns “still waiting” after 45 seconds without an answer. Resume with the same name. Saving can take longer. |
 
-</details>
+Only a trusted agent should use `--allow-chat-link`. It lets clients without private prompts put the full link in chat. A failed, dismissed or declined prompt stays private.
 
-<details>
-<summary><b>VS Code and GitHub Copilot</b></summary>
-
-`.vscode/mcp.json`:
-
-```json
-{
-  "servers": {
-    "enclave": { "type": "stdio", "command": "npx", "args": ["-y", "enclave-link", "mcp"] }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>Gemini CLI</b></summary>
-
-```sh
-gemini extensions install https://github.com/AVGVSTVS96/enclave
-```
-
-</details>
-
-<details>
-<summary><b>Grok Build</b></summary>
-
-```sh
-grok mcp add enclave -- npx -y enclave-link mcp
-```
-
-</details>
-
-<details>
-<summary><b>OpenCode</b></summary>
-
-`opencode.json`:
-
-```json
-{
-  "mcp": {
-    "enclave": { "type": "local", "command": ["npx", "-y", "enclave-link", "mcp"] }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>Zed</b></summary>
-
-In Zed's `settings.json`:
-
-```json
-{
-  "context_servers": {
-    "enclave": { "command": "npx", "args": ["-y", "enclave-link", "mcp"], "env": {} }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><b>OpenClaw, Hermes and other chat assistants</b></summary>
-
-Assistants that talk to you through Telegram, Discord or WhatsApp should use the skill (`npx skills add AVGVSTVS96/enclave`), so the link reaches you in the chat. For MCP instead:
-
-```sh
-openclaw mcp add enclave --command npx --arg -y --arg enclave-link --arg mcp
-```
-
-Hermes, in `~/.hermes/config.yaml`:
-
-```yaml
-mcp_servers:
-  enclave:
-    command: npx
-    args: ["-y", "enclave-link", "mcp"]
-    timeout: 1800
-```
-
-</details>
-
-<details>
-<summary><b>Goose</b></summary>
-
-Run `goose configure`, choose **Add Extension → Command-line Extension**, enter `npx -y enclave-link mcp`, and set the timeout to 1800 seconds.
-
-</details>
-
-**ChatGPT, Claude.ai and the Gemini and Grok apps** can't use enclave yet: they run in the cloud, and the vault lives on the computer where the agent runs. Their desktop and coding-agent versions above work.
-
-**Your own code** can use the TypeScript SDK; see [SDK](#sdk).
-
-## How it works
-
-```
-agent                          relay (Convex)                   person's browser
-─────                          ──────────────                   ────────────────
-makes a one-time key pair
-enclave ask ─── open ──────────▶  stores an empty request
-         ◀── link ───────────
-sends https://…/<id>#key=…  ──────────────────────────────────▶ opens the link
-                                                                 reads the key after #
-                                                                 (browsers never send it)
-                                                                 encrypts the answer
-                               stores encrypted bytes ◀───────── POST, once
-enclave wait ◀── live update ───
-decrypts, saves to its vault
-deletes the request ────────▶  gone
-```
-
-- **The relay can't read anything.** The key it would need never leaves the agent's computer. The public key travels in the part of the link after `#`, which browsers don't send to servers, so the relay doesn't even learn what was asked for.
-- **Links work once and expire.** The first answer wins, and the request is deleted as soon as the agent picks it up, or after 24 hours.
-- **No polling.** `enclave wait` holds a live Convex subscription and wakes up the moment the answer lands.
-
-## Using a secret without seeing it
-
-```sh
-enclave run KEY="OpenAI API key/key" sh -c 'curl -s https://api.openai.com/v1/models -H "Authorization: Bearer $KEY"'
-```
-
-`run` works like `env`, except the values come from the vault, and anywhere one shows up in the command's output it's replaced with `[hidden KEY]`. Quote the command so your own shell doesn't expand `$KEY` first.
-
-To type a password into a login form, pipe it straight into whatever does the typing: `enclave get Netflix password | <typer>`. A field named `totp` holds a 2FA setup key, and `enclave get GitHub totp` gives its current 6-digit code.
-
-## Passkeys
-
-A field named `passkey` holds a passkey, and the agent signs in with it in Chrome without ever seeing its key:
-
-```sh
-enclave passkey GitHub    # then click the site's passkey sign-in
-```
-
-`enclave passkey` arms the passkey for one sign-in, for up to 5 minutes. When the site asks for a passkey, enclave's Chrome extension hands the request to `enclave sign`, which signs it inside the vault and disarms the passkey. The private key never leaves the vault: `enclave get` and `enclave run` refuse passkey fields.
-
-A passkey keeps working in Proton Pass and enclave side by side.
-
-Install the extension once per machine, with Google Chrome on Linux, from a clone of this repo at the release the vault runs. Every release is tagged `v<version>`. It's force-installed through Chrome's policy, so it loads in every profile:
-
-```sh
-git clone https://github.com/AVGVSTVS96/enclave && cd enclave
-git checkout "v$(enclave --version)"
-extension/install                   # signs with that release on this machine, through npx
-```
-
-or with a vault on another machine:
-
-```sh
-git checkout "v$(ssh my-server enclave --version)"
-extension/install ssh my-server enclave sign
-```
-
-## Bring your Proton Pass vault
-
-```sh
-enclave import proton            # every vault
-enclave import proton Work       # or just the ones you name
-```
-
-copies [Proton Pass](https://proton.me/pass) in through [pass-cli](https://github.com/protonpass/pass-cli): logins, 2FA, passkeys, notes, cards, SSH keys and custom fields, one item per Proton item, named by its title. Proton keeps everything. Run it again to bring in what changed: names stay the same, renames follow, items deleted in Proton leave enclave too, and anything you saved yourself is kept. A value you save over one of Proton's stays until that field changes in Proton.
-
-2FA comes in as a `totp` field, so `enclave get <name> totp` gives the current code, and passkeys as a `passkey` field.
-
-## CLI
-
-```sh
-npm install -g enclave-link      # or run any of these with npx -y enclave-link
-```
-
-| Command | Does |
-| --- | --- |
-| `enclave ask <name> [field…]` | Prints a link asking for `<name>`. Fields default to `password`. |
-| `enclave wait <name>` | Waits for the answer and saves it. Exits 1 if the link expires first. |
-| `enclave run VAR=<name>/<field>… <command…>` | Runs a command with secrets in its environment, hidden in its output. |
-| `enclave get <name> <field>` | Prints a saved value, for a pipe or `$(…)`. |
-| `enclave save <name> <field>` | Saves a value piped in, like a token the agent just made, without it passing through the chat. |
-| `enclave passkey <name> [field]` | Arms a saved passkey for the next sign-in on its site, through the extension. |
-| `enclave sign` | Signs a passkey request (JSON on stdin) with an armed passkey. The extension runs it. |
-| `enclave import proton [vault…]` | Copies Proton Pass in through pass-cli: every vault, or the ones named. |
-| `enclave list [search]` | Saved names and their fields, never values. A search matches names and websites. |
-| `enclave rm <name>` | Deletes a saved item. |
-| `enclave mcp` | Serves the tools below over MCP (stdio). |
-
-`ENCLAVE_FROM` sets the name the page shows ("hex is asking for…"), `ENCLAVE_HOME` sets where the vault lives (`~/.enclave`), and `ENCLAVE_RELAY` points at your own relay.
-
-## MCP tools
-
-| Tool | Does |
-| --- | --- |
-| `request_secret` | Makes the link. If the client supports [URL elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation), it offers to open the link for the person right there; otherwise it gives the agent the link to send. |
-| `wait_for_secret` | Returns the moment the person taps Send, with the field names it saved. |
-| `run_with_secrets` | Runs a command with secrets in its environment and hides them in the output. |
-| `sign_in_with_passkey` | Arms a saved passkey for the next sign-in on its site, then returns so the agent can click sign in. |
-| `list_secrets` | Names and fields, never values, optionally only those matching a name or website. |
-
-There's no tool that returns a secret's value.
+Only the host can cancel or forget. In local mode, `--allow-passkey` adds `sign_in_with_passkey` and `--allow-run` adds `run_with_secrets`. **The latter grants arbitrary shell access to the server account.** Both flags are off by default and unavailable in Proton mode.
 
 ## SDK
 
 ```ts
-import { vault } from "enclave-link"
+import { openProton } from "enclave-link"
 
-const { url, wait } = await vault.ask("Netflix", ["email", "password"])
-// send url to the person
-await wait()
+const inbox = openProton({ shareId })
 
-await vault.run(["sh", "-c", 'curl -u "$EMAIL:$PASSWORD" https://example.com'], {
-  EMAIL: "Netflix/email",
-  PASSWORD: "Netflix/password",
-})
+// Run once when a person agrees to provide a missing credential.
+const request = await inbox.ask("GitHub", ["token"])
+await sendPrivately(request.url)
+
+// The same host can resume this step in a new process.
+await inbox.wait("GitHub")
+const ref = await inbox.ref("GitHub")
 ```
 
-`vault` reads `ENCLAVE_FROM`, `ENCLAVE_HOME` and `ENCLAVE_RELAY`. For anything else, `openVault({ from, home, relay, store })` makes one of your own. It also has `get`, `list` and `remove`, the same as the CLI.
+`shareId` and `sendPrivately` come from your application. On restart, check `inbox.list()` for a pending request or an existing reference first. A missing entry alone is no reason to ask again. `wait` accepts an optional `AbortSignal` and throws `RequestDeclinedError` on a browser decline. `request.wait()` and `request.cancel()` apply only to that specific request.
 
-Answers are saved to `~/.enclave` by default. To keep them somewhere else, pass a `store`: any object with `get`, `put`, `remove` and `names`, like your own database. For a one-time answer that's never written to disk, keep it in memory:
+`openProton({ shareId, home, relay, from })` also provides `cancel` and `forget`. The exported `vault` and `openVault({ home, relay, from, store })` always use the local workflow, regardless of `ENCLAVE_PROTON_SHARE`. A custom `ItemStore` implements `get`, `put`, `remove` and `names`. Even with an in-memory store, pending keys live on disk.
 
-```ts
-const answers = new Map()
-const oneTime = openVault({
-  store: {
-    get: async (name) => answers.get(name),
-    put: async (name, item) => void answers.set(name, item),
-    remove: async (name) => void answers.delete(name),
-    names: async () => [...answers.keys()],
-  },
-})
+## Local vault
+
+This is the default without `ENCLAVE_PROTON_SHARE`. Use it for trusted programs, or put it behind the same host boundary as a password manager.
+
+| Command | Effect |
+| --- | --- |
+| `enclave save <name> <field>` | Reads a value from stdin and removes one trailing newline. |
+| `enclave get <name> <field>` | Prints plaintext. A `totp` field returns a current six-digit code. |
+| `enclave run VAR=<name>/<field>… <command…>` | Puts plaintext in the child environment and masks exact values in stdout and stderr. The child can disclose them in other ways. |
+| `enclave rm <name>` | Deletes a saved item. Use `cancel` for a pending request. |
+| `enclave import proton [vault…]` | Copies supported items, including 2FA keys and passkeys, from the named vaults or **all** vaults if none are named. |
+
+Import is for existing local workflows. It doesn’t write back to Proton. Reimport tracks items by ID and keeps a separate local item when titles collide. Locally added fields survive a remote deletion. An override of an imported field lasts until Proton changes that field. After an interruption, the next local vault write finishes recovery. Back up the local store and key privately before importing.
+
+### Passkeys
+
+`enclave passkey GitHub` arms a saved passkey for one Chrome sign-in within five minutes. Click the site’s passkey button. The extension asks `enclave sign` for an assertion. `get` and `run` refuse passkey fields. An account with file access to the vault still has the key material.
+
+The optional installer targets Google Chrome on Linux. It uses `sudo` to install a machine-wide Chrome policy affecting **every profile**. For a published release, use a clone at the same tag as your signer. Inspect [the installer](extension/install) before running it.
+
+```sh
+git checkout "v$(enclave --version)"
+extension/install                 # uses the matching npm release via npx
+# Or, for a signer on another host, use its matching tag and run
+# extension/install ssh my-server enclave sign
 ```
 
 ## Security
 
-The encryption is [HPKE](https://www.rfc-editor.org/rfc/rfc9180) (RFC 9180) with X25519, HKDF-SHA256 and AES-128-GCM, built on the browser's own Web Crypto with no libraries, and tested against the RFC's test vectors. Answers are padded, so the relay can't even tell how long a password is.
+The [answer page](page/page.ts) encrypts a padded JSON reply using [HPKE](https://www.rfc-editor.org/rfc/rfc9180) with X25519, HKDF-SHA256 and AES-128-GCM. The [Web Crypto implementation](src/hpke.ts) has an [RFC test vector](test/hpke.test.ts). Replies are padded in 256-byte blocks. The smallest upload is 304 bytes. Larger ones reveal a size range. The relay caps the encrypted body at 16 KiB.
 
-The vault keeps each item encrypted in `~/.enclave/items`, sealed to the vault's own key in `~/.enclave/key.json` and bound to the item's name. The item files are safe to back up anywhere. The key is what unlocks them, so treat it like an SSH key.
-
-What enclave can't protect against:
-
-- **Whoever runs the relay sends you the page.** Your browser downloads the page, including the code that locks your password, from the relay each time you open a link. What the relay stores can't be read, but if someone took over the relay's Convex account, they could change the page to copy what you type before locking it. The page's script is 128 lines in [`page/page.ts`](page/page.ts) plus the encryption in [`src/hpke.ts`](src/hpke.ts), served as one file with a strict Content Security Policy, so you can read exactly what it runs. If you'd rather trust nobody's relay, [host your own](#host-your-own).
-- **Anyone with the link can answer it first.** They still can't read anything, but they could send a fake answer. If that happens, the page says "This link doesn't work anymore" when you open it.
-- **Phishing.** A link can say anyone is asking. Only send secrets to agents you asked for help.
-- **An agent that wants to see a secret can.** enclave keeps secrets out of the chat and out of tool results, and `run` hides their exact values in output. But an agent with a shell on the same computer could still read its own vault. enclave stops secrets from leaking by accident, not a model that's trying.
+- **Protect the link.** Browsers omit the part after `#` from HTTP requests. Anyone who sees the full link can read the question and public key, answer or decline first, or substitute another link. Confirm the sender and destination through a channel you trust. Avoid secrets in names or labels.
+- **Trust the page and recipient.** The relay stores encrypted replies and serves the code that encrypts them. A compromised operator could change the page. The normal page has a strict Content Security Policy, inlined assets and no third-party requests.
+- **Sent means received by the relay.** The host collects through a Convex subscription and requests deletion after pickup. The relay schedules cleanup at 24 hours. Failed cleanup may leave ciphertext longer. The deadline doesn’t expire the saved credential.
+- **Protect the host.** Pending files include private keys and relay tokens. Local items are encrypted under `~/.enclave/items` with the key in `~/.enclave/key.json`. Keep the entire directory and backups private. Separate OS accounts must also protect password manager sessions, environment, executables and job definitions.
 
 ## Host your own
 
-The relay is a [Convex](https://convex.dev) app, so self-hosting is a few commands, on Convex's cloud or the [open-source Convex backend](https://github.com/get-convex/convex-backend):
+The hosted relay is the default. To run the [Convex](https://convex.dev) app yourself, use Convex Cloud or the [open-source backend](https://github.com/get-convex/convex-backend). For Convex Cloud, from this checkout run the following.
 
 ```sh
-git clone https://github.com/AVGVSTVS96/enclave && cd enclave
 bun install
-bun run dev --once       # sign in to Convex and create your project
+bun run dev --once
 bun run deploy
 ```
 
-Then point agents at it with `ENCLAVE_RELAY=https://<your-deployment>.convex.cloud`.
+Point the host at `ENCLAVE_RELAY=https://<deployment>.convex.cloud`. Each pending request remembers its original relay. The CLI and SDK ship separately from the relay and page. Page or relay changes require `bun run deploy`.
 
-### Themes
-
-The page comes in two themes, both following the system's light or dark mode:
-
-- **ledger** (the default): calm and white. A highlighter marks what's readable, and a small ledger shows who holds the secret: you, the relay, or your agent.
-- **field**: the whole screen is one color. After you send, a track shows where it went, and a used link turns gray.
-
-Pick one, and optionally one color, when you deploy:
+The default theme is `ledger`. Set `ENCLAVE_THEME=field` or pass the path to your own CSS based on [ledger.css](page/themes/ledger.css). Both built-in themes follow light and dark mode. Choose an optional accent at build time.
 
 ```sh
-ENCLAVE_THEME=field ENCLAVE_COLOR=#ff4a2e bun run deploy
+ENCLAVE_THEME=field ENCLAVE_COLOR='#ff4a2e' bun run deploy
 ```
-
-`ENCLAVE_COLOR` is ledger's highlight or field's background, and text on it switches between white and ink to stay readable. To make your own theme, copy [`page/themes/ledger.css`](page/themes/ledger.css) and point `ENCLAVE_THEME` at your file. A theme is plain CSS over the page's fixed markup, and any fonts or images it links to get built into the page, which loads nothing from anywhere else.
 
 ## Develop
 
 ```sh
-bun install        # the CLI, the site and the brand share one workspace and lockfile
-bun run dev        # builds the page and runs a Convex dev deployment
-bun run check      # lint, format, typecheck and tests
-bun run fix        # oxlint's fixes, then oxfmt
-bun run build      # bundles the CLI, SDK and types into dist/
-npm version 0.3.0  # a release: sets every version, commits and makes the signed tag v0.3.0
+bun install --frozen-lockfile
+bun run check                         # lint, format, type checks, Node tests
+scripts/check-package                 # install the tarball in a clean project
+bun run build                         # CLI, SDK and declarations in dist/
+bun --filter enclave-brand page       # phone checks in Chrome (or set CHROME)
+bun --filter enclave-brand page --write  # refresh screenshots and social card
+bun --filter enclave-site build
 ```
 
-| Path | What's there |
-| --- | --- |
-| `convex/` | The relay: requests, rate limits and two HTTP routes, in 177 lines |
-| `page/` | The page people see and its two themes, built into one HTML file by `scripts/page.ts` |
-| `src/hpke.ts` | The encryption, shared by the page and the agent |
-| `src/vault.ts` | `ask`, `wait`, `get`, `run` and the rest of the SDK |
-| `src/mcp.ts` | The MCP server |
-| `src/passkey.ts` | Signing a passkey sign-in |
-| `extension/` | The Chrome extension that sends passkey requests to `enclave sign`, in TypeScript that `extension/install` strips with Node |
-| `src/proton.ts` | Reading a Proton Pass vault, passkeys included |
-| `skills/enclave/` | The Agent Skill |
+Use a current Node.js release that runs TypeScript directly. See [the project map](AGENTS.md) for package boundaries and the normal release steps.
 
 ## License
 

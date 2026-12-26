@@ -1,41 +1,27 @@
 ---
 name: enclave
-description: Use a saved password, API key, 2FA code or passkey from your own vault without ever seeing it, and ask a person for a missing one through a one-time encrypted link instead of chat. Use whenever a task needs a credential or a sign-in, or someone is about to paste a secret into the conversation.
+description: Ask for a missing password or API key by one-time link, resume a pending request, or use an approved credential-backed action. Use when a task needs a credential or someone is about to paste one in chat.
 license: MIT
 ---
 
 # enclave
 
-Secrets reach you through a link and go from the vault straight into the program that uses them, so they stay out of the chat and your context. Run `enclave` (or `npx -y enclave-link` if it isn't installed):
+Keep credentials out of chat and tool output. Prefer an approved action that already has access. A shell on the vault account can read its secrets.
 
-1. **Look first.** `enclave list <search>` shows what's saved that matches a name or website, with its fields and not its values. Use what's there before asking anyone.
-
-2. **Ask for what's missing.** `enclave ask <name> [field...]` prints a one-time link. Send it to the person exactly as printed. Name what they'll recognize, and list what you need:
-
+1. **Check first.** Use `list_secrets` or `enclave list <search>`. You’ll see names and fields. Proton mode lists just this inbox. If there’s a pending request the person accepted, resume it.
+2. **Ask once.** Explain the task, destination and intended reuse. Use `request_secret` or the configured `enclave ask`. Request only the missing fields. The default is `password`.
    ```sh
+   enclave ask GitHub token
    enclave ask Netflix email password
-   enclave ask "OpenAI API key" key
-   enclave ask GitHub username password totp   # totp asks for the 2FA setup key
    ```
+   Leave the link in the client’s private prompt. If the client lacks a prompt, let the trusted host deliver the link. Only relay a link yourself in a trusted shell or when the host enabled `--allow-chat-link`. Keep it in the intended private conversation, including everything after `#`. Anyone with it can answer first.
+3. **Collect.** Use `wait_for_secret` or run `enclave wait <name>` in the background. Resume after a timeout or restart with the same name. A link lasts up to 24 hours. Stop on decline, dismissal or expiry. Never issue another request without the person’s agreement.
+4. **Use the approved action.** A saved login doesn’t authorize a new action. If the host has no action for this task, say which operation is missing. Never request another credential to work around a missing action. If delivery is uncertain, have the host check the destination before retrying.
 
-   Fields default to `password`. Set `ENCLAVE_FROM` to your name so the page says who's asking.
+## Trusted local workflows
 
-3. **Wait.** Run `enclave wait <name>` in the background. It ends with `saved <name>: <fields>` the moment they tap Send, or fails if the link goes unanswered for 24 hours. Asking again for the same name replaces the old link.
+- In Proton mode, ask for one of `password`, `token` or `key`, optionally with `username` or `email`. If a matching login exists, have the host connect it by ID. Leave imports, reference changes and cancellations to the host.
+- With the local vault, `enclave run VAR=name/field command` gives a trusted command the plaintext and masks exact matches in its output. Use only approved commands. `enclave get` prints plaintext, including the current code for a `totp` field. Never print, transform or read back secrets.
+- For an authorized Chrome sign-in, `enclave passkey <name>` arms the saved passkey once for five minutes. Then click the site’s passkey sign-in.
 
-4. **Use it without seeing it.** `enclave run` puts secrets in a command's environment and replaces their values with `[hidden VAR]` in its output. Quote the command so your own shell doesn't expand the variable:
-
-   ```sh
-   enclave run KEY="OpenAI API key/key" sh -c 'curl -s https://api.openai.com/v1/models -H "Authorization: Bearer $KEY"'
-   ```
-
-   To type a value into a login form, pipe it straight into the program that types: `enclave get Netflix password | <typer>`. `enclave get GitHub totp` gives the current 2FA code. A token you make yourself goes in the same way: `<command that prints it> | enclave save <name> <field>`.
-
-5. **Passkeys.** Run `enclave passkey <name>`, then click the site's passkey sign-in in Chrome within 5 minutes. enclave's extension has the vault sign it, and the passkey disarms the moment it's used.
-
-`enclave import proton` copies Proton Pass in, 2FA and passkeys included.
-
-## Keeping secrets out of the chat
-
-- Use a value inside `enclave run`, or a pipe or `$(...)` that feeds the program that needs it: anything printed, echoed or read from `~/.enclave` lands in your context and the chat's log. `run` hides exact values, not ones you transform.
-- If someone pastes a secret into the chat anyway, tell them it's in the chat's history now, and send a link instead.
-- Send each link exactly as `enclave ask` printed it: the key after `#` is what lets you, and nobody else, open the answer.
+If a secret was pasted into chat, don’t repeat it. Explain that it’s now in the history and recommend rotating it.

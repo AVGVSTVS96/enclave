@@ -1,12 +1,12 @@
 # enclave · brand
 
-**The idea in a sentence:** the part of a link after `#` never leaves your device, so the brand is that part, highlighted.
+The brand highlights the `#` where the part omitted from the browser’s HTTP request begins.
 
 Two themes ship in the page, and anyone can write a third. **ledger** is the house brand (site, README, icons). **field** is the loud one.
 
 ## Personality
 
-- **For everyone.** "Grandma-level" simple. One question, one button, words like *locked* and *link*.
+- **For everyone.** "Grandma-level" simple. One request, a clear choice, words like *locked* and *link*.
 - **Exact.** Real numbers in their real shape: 304 bytes, 24 hours, the real link. Trust comes from showing what the relay sees, never from a padlock.
 - **Developer polish, not developer costume.** "A high security like developer but also like really polished vibe." Mono only where there is real data.
 - **Calm.** Each screen says one thing. The rest stays out of the way.
@@ -15,7 +15,7 @@ Two themes ship in the page, and anyone can write a third. **ledger** is the hou
 
 | it is | it isn't |
 | --- | --- |
-| a link you open once | an app, an account, a password manager |
+| a link that accepts one reply | an app, an account, a password manager |
 | a highlighter on what's readable | a padlock, a shield, a vault door |
 | one color you choose | a palette |
 | the real link, the real bytes | "military-grade", "zero-knowledge" |
@@ -24,7 +24,7 @@ Two themes ship in the page, and anyone can write a third. **ledger** is the hou
 
 ### ledger
 
-Paper, ink, one highlighter. The highlight means **readable**: it marks the private `#` part of a link, and in the page's ledger it sits on whoever can read your secret right now (you while you type, hex once it's sent). Text on the highlight is always ink, in both themes, like a real marker.
+Paper, ink, one highlighter. The highlight means **readable**: it marks the fragment in a link and shows who can open the answer at each step. Anyone with the full link can see the fragment. Text on the highlight is always ink, in both themes, like a real marker.
 
 ### field
 
@@ -104,8 +104,8 @@ One sans per theme for everything a person reads; a mono only for real data (the
 
 ### Motifs
 
-1. **The link anatomy.** The real link (`moonlit-lynx-37.convex.site/eF1WskT4lLi5yz9YbLGSAg#from=hex&name=Netflix&field=email&field=password&key=…`), relay part in `--muted`, the fragment on the highlight. It's the hero on the site and the reason the mark is a `#`. On narrow screens each part gets its own line and the fragment ends in an ellipsis rather than wrapping.
-2. **The ledger.** Three rows (you, relay, hex), the value in mono, one highlight on whoever can read it. Its words are fixed by the board: *what you type / nothing yet / the only key*, then *cleared / 304 locked bytes / the only key*, then *deleted*.
+1. **The link anatomy.** An example link (`moonlit-lynx-37.convex.site/eF1WskT4lLi5yz9YbLGSAg#v=2&from=hex&name=Netflix&field=email&field=password&key=…`), relay part in `--muted`, the fragment on the highlight. It's the hero on the site and the reason the mark is a `#`. On narrow screens each part gets its own line and the fragment ends in an ellipsis rather than wrapping.
+2. **The ledger.** Three rows (you, relay, recipient), the value in mono, one highlight on whoever can read the answer. Sent means the recipient can collect it. The phone has no pickup confirmation.
 3. **The track.** Three stops on one line. Filled means the secret got there. hex's stop stays an open circle, because the page never hears back from hex; it only knows its upload went through.
 
 ## Motion

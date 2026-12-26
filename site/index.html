@@ -4,15 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>enclave: your agent needs a password, so it sends a link</title>
-    <meta name="description" content="Your agent asks for a password by one-time link, not in chat, and uses it without seeing it." />
+    <title>enclave · your agent needs a password, so you get a link</title>
+    <meta name="description" content="Ask for a password or API key by one-time link. Your browser locks the answer before sending it." />
     <meta property="og:title" content="enclave" />
-    <meta property="og:description" content="Your agent asks for a password by one-time link, not in chat, and uses it without seeing it." />
+    <meta property="og:description" content="Ask for a password or API key by one-time link. Your browser locks the answer before sending it." />
     <meta property="og:url" content="https://enclave-pink.vercel.app" />
-    <meta property="og:image" content="https://enclave-pink.vercel.app/og.png?v=3" />
+    <meta property="og:image" content="https://enclave-pink.vercel.app/og.png?v=5" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="enclave: hex is asking for Netflix on a one-time page with email and password fields and a Send to hex button." />
+    <meta property="og:image:alt" content="A one-time Netflix request with email and password fields and the choice to send or decline." />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -46,19 +46,19 @@
       <section class="row">
         <div class="frame hero">
           <div class="say">
-            <h1><span>Your agent needs a password.</span> <span>It sends a <mark>link</mark>.</span></h1>
-            <p class="sub">You type it and tap Send. Only your agent can open it.</p>
-            <button class="command" data-copy="npx skills add AVGVSTVS96/enclave">
-              <code><span class="prompt">$</span> npx skills add AVGVSTVS96/enclave</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span>
+            <h1><span>Your agent needs a password.</span> <span>You get a <mark>link</mark>.</span></h1>
+            <p class="sub">Answer on your phone. Your browser locks the password before sending it. The job can pick up where it left off.</p>
+            <button class="command" data-copy="enclave ask Netflix email password">
+              <code><span class="prompt">$</span> enclave ask Netflix email password</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span>
             </button>
-            <p class="fine">Works with Claude Code, Codex, Cursor, Gemini CLI and any MCP client. Nothing for the person to install, and their password manager can fill it in.</p>
+            <p class="fine">No account or app needed to answer. <a href="#setup">Set up the CLI or MCP server.</a></p>
           </div>
           <div class="phones">
             <figure class="phone ledger-theme">
               <div class="screen">
                 <div class="status"><span>9:41</span><svg viewBox="0 0 66 12" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="1" /><rect x="4.5" y="5.5" width="3" height="6.5" rx="1" /><rect x="9" y="3" width="3" height="9" rx="1" /><rect x="13.5" y="0.5" width="3" height="11.5" rx="1" /><path d="M29 2.6a10 10 0 0 1 7 2.9l1.2-1.3A11.8 11.8 0 0 0 29 .8a11.8 11.8 0 0 0-8.2 3.4L22 5.5a10 10 0 0 1 7-2.9Zm0 3.7a6.3 6.3 0 0 1 4.4 1.8l1.2-1.3A8.1 8.1 0 0 0 29 4.5a8.1 8.1 0 0 0-5.6 2.3l1.2 1.3A6.3 6.3 0 0 1 29 6.3Zm0 3.7a2.6 2.6 0 0 1 1.7.7L29 12.4l-1.7-1.7A2.6 2.6 0 0 1 29 10Z" /><rect class="battery" x="42.5" y="0.75" width="20" height="10.5" rx="3" /><rect x="44.5" y="2.75" width="14.5" height="6.5" rx="1.5" /><path d="M64 4.25v3.5a1.9 1.9 0 0 0 0-3.5Z" /></svg></div>
                 <div class="shots">
-                  <img class="shot light" src="/shots/hero/ledger-light.webp" width="780" height="1328" alt="The enclave page in the ledger theme: hex is asking for Netflix, with email and password fields and a Send to hex button" />
+                  <img class="shot light" src="/shots/hero/ledger-light.webp" width="780" height="1328" alt="A Netflix request in the ledger theme, with email and password fields and a choice to send or decline" />
                   <img class="shot dark" src="/shots/hero/ledger-dark.webp" width="780" height="1328" alt="" />
                 </div>
                 <div class="safari"><i><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></i><span>moonlit-lynx-37.convex.site</span><i><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="12.5" cy="8" r="1.25" /></svg></i></div>
@@ -82,22 +82,22 @@
 
       <section class="row">
         <dl class="frame facts">
-          <div><dt>304 bytes</dt><dd>is all the relay holds, and it can’t read them.</dd></div>
-          <div><dt>24 hours</dt><dd>is the longest a link lives, and it works once.</dd></div>
-          <div><dt>96 lines</dt><dd>of encryption, on the browser’s own Web Crypto.</dd></div>
-          <div><dt>62 KB</dt><dd>for the whole page: one file, fonts included.</dd></div>
+          <div><dt>1 reply</dt><dd>per link. You can send an answer or decline.</dd></div>
+          <div><dt>24 hours</dt><dd>to send and collect the answer.</dd></div>
+          <div><dt>0 accounts</dt><dd>needed to open the link.</dd></div>
+          <div><dt>304 bytes</dt><dd>for a short encrypted reply.</dd></div>
         </dl>
       </section>
 
       <section class="row" id="link">
         <div class="frame block">
           <a class="anchor" href="#link">#link</a>
-          <h2>Everything after the # stays on your device.</h2>
-          <p class="line">Browsers never send that part to a server. The key and the question live there, so the relay never learns what was asked.</p>
+          <h2>The question lives after the #.</h2>
+          <p class="line">When the browser opens the link, it leaves that part out of the request. Anyone with the full link can see it.</p>
           <div class="anatomy">
             <div class="bar">
               <div class="part relay-part"><code>moonlit-lynx-37.convex.site/eF1W…GSAg</code><small>goes to the relay</small></div>
-              <div class="part private-part"><code>#from=hex&amp;name=Netflix&amp;field=email&amp;field=password&amp;key=wOoT…wLU8</code><small>stays on your device</small></div>
+              <div class="part private-part"><code>#v=2&amp;from=hex&amp;name=Netflix&amp;field=email&amp;field=password&amp;key=wOoT…wLU8</code><small>left out of the request</small></div>
             </div>
             <div class="side relay">
               <h3>The relay gets</h3>
@@ -106,15 +106,15 @@
                 <tr><td>POST</td><td>/eF1WskT4lLi5yz9YbLGSAg</td><td>204</td></tr>
               </table>
               <p class="bytes"><span>304 bytes</span> 7c 1e a9 04 5b d2 e8 31 0f 96 c4 2a 7d b0 58 e3 19 a6 4f 02 d1 8b 6e c7 35 f9 20 ab 64 13 9e 5c</p>
-              <p class="note">It can’t open the answer.</p>
+              <p class="note">An example reply. Longer answers use more bytes.</p>
             </div>
             <div class="side browser">
-              <h3>Only your browser sees</h3>
+              <h3>The full link includes</h3>
               <table>
-                <tr><td>from</td><td>hex</td><td>who’s asking</td></tr>
+                <tr><td>from</td><td>hex</td><td>sender name</td></tr>
                 <tr><td>name</td><td>Netflix</td><td>what for</td></tr>
                 <tr><td>field</td><td>email, password</td><td>what to fill in</td></tr>
-                <tr><td>key</td><td>wOoTp0jZtO8Bu2VcKTu2K7pw8K_MW3QLBJnJVWBwLU8</td><td>locks it for hex</td></tr>
+                <tr><td>key</td><td>wOoTp0jZtO8Bu2VcKTu2K7pw8K_MW3QLBJnJVWBwLU8</td><td>public key</td></tr>
               </table>
               <p class="note">The answer is locked right here, before it leaves.</p>
             </div>
@@ -126,17 +126,17 @@
         <div class="frame block split">
           <div>
             <a class="anchor" href="#ledger">#ledger</a>
-            <h2>Who can read it, at each step.</h2>
-            <p class="line">The highlight sits on whoever can read it.</p>
+            <h2>Where the answer goes.</h2>
+            <p class="line">Sent means the relay has the locked reply. The host running enclave can collect it, even after a restart.</p>
           </div>
           <table class="ledger">
             <thead>
-              <tr><td></td><th>Typing</th><th>Sent</th><th>Used</th></tr>
+              <tr><td></td><th>Typing</th><th>Sent</th><th>Collected</th></tr>
             </thead>
             <tbody>
               <tr><th>you</th><td><mark>what you type</mark></td><td>cleared</td><td>cleared</td></tr>
-              <tr><th>relay</th><td>nothing yet</td><td>304 locked bytes</td><td>deleted</td></tr>
-              <tr><th>hex</th><td>the only key</td><td><mark>the only key</mark></td><td><mark>Netflix, in its vault</mark></td></tr>
+              <tr><th>relay</th><td>nothing yet</td><td>locked reply</td><td>delete requested</td></tr>
+              <tr><th>host</th><td>private key</td><td><mark>can collect</mark></td><td><mark>saved login</mark></td></tr>
             </tbody>
           </table>
         </div>
@@ -145,20 +145,19 @@
       <section class="row" id="agent">
         <div class="frame block">
           <a class="anchor" href="#agent">#agent</a>
-          <h2>Your agent uses it without seeing it.</h2>
-          <p class="line">Each secret goes into a vault of its own, next to 2FA codes and passkeys, and you can bring in Proton Pass.</p>
+          <h2>Give the agent one job.</h2>
+          <p class="line">A trusted host sends the link privately and saves the reply in Proton Pass. A separate agent can ask for a count in one approved repository. Only the number comes back. <a href="https://github.com/AVGVSTVS96/enclave/tree/main/examples">See the Linux example.</a></p>
           <div class="window">
-            <div class="title"><span>~/projects/movie-night</span><span>bash</span></div>
-            <pre><code><span class="ln"><span class="prompt">$</span> enclave ask Netflix email password</span>
-<span class="ln">https://moonlit-lynx-37.convex.site/eF1W…GSAg<mark>#from=hex&amp;name=Netflix&amp;field=email&amp;field=password&amp;key=…</mark></span>
-<span class="ln"><span class="prompt">$</span> enclave wait Netflix</span>
-<span class="ln">saved Netflix: email, password</span>
-<span class="ln"><span class="prompt">$</span> enclave run PASSWORD=Netflix/password sh -c 'echo "signing in with $PASSWORD"'</span>
-<span class="ln">signing in with [hidden PASSWORD]</span>
-<span class="ln"><span class="prompt">$</span> enclave import proton</span>
-<span class="ln">imported 214 items: 198 with a password, 37 with 2FA, 6 with a passkey</span>
-<span class="ln"><span class="prompt">$</span> enclave passkey GitHub</span>
-<span class="ln">GitHub’s passkey is ready for one sign-in in the next 5 minutes: click the site’s passkey sign-in now</span></code></pre>
+            <div class="title"><span>trusted host · Proton Pass</span><span>bash</span></div>
+            <pre><code><span class="ln"><span class="prompt">$</span> enclave ask GitHub token</span>
+<span class="ln">https://moonlit-lynx-37.convex.site/eF1W…GSAg<mark>#v=2&amp;to=proton&amp;name=GitHub&amp;field=token&amp;key=…</mark></span>
+<span class="ln"><span class="prompt">$</span> enclave wait GitHub</span>
+<span class="ln">saved GitHub in Proton Pass: token</span>
+<span class="ln"><span class="prompt">$</span> enclave ref GitHub</span>
+<span class="ln">pass://s…==/i…==/password</span></code></pre>
+            <div class="title"><span>agent account · approved read</span><span>bash</span></div>
+            <pre><code><span class="ln"><span class="prompt">$</span> node examples/count.mts</span>
+<span class="ln">17 open issues and pull requests</span></code></pre>
           </div>
         </div>
       </section>
@@ -167,17 +166,17 @@
         <div class="frame block split">
           <div>
             <a class="anchor" href="#setup">#setup</a>
-            <h2>One line for most agents.</h2>
-            <p class="line">Setup for every other client is in the <a href="https://github.com/AVGVSTVS96/enclave#set-up-your-agent">README</a>.</p>
+            <h2>Set up the host.</h2>
+            <p class="line">Pin <a href="https://github.com/AVGVSTVS96/enclave#try-it">the CLI</a> on a trusted host. Choose Proton Pass or the local vault. MCP needs a client with private link prompts. See <a href="https://github.com/AVGVSTVS96/enclave#set-up-your-agent">client setup</a>.</p>
           </div>
           <div class="setup">
             <div>
-              <h3>Agents with a shell</h3>
+              <h3>Skill for trusted shells</h3>
               <button class="command" data-copy="npx skills add AVGVSTVS96/enclave"><code><span class="prompt">$</span> npx skills add AVGVSTVS96/enclave</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span></button>
             </div>
             <div>
               <h3>MCP</h3>
-              <button class="command" data-copy="npx -y enclave-link mcp"><code><span class="prompt">$</span> npx -y enclave-link mcp</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span></button>
+              <button class="command" data-copy="enclave mcp"><code><span class="prompt">$</span> enclave mcp</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span></button>
             </div>
           </div>
         </div>
@@ -188,8 +187,8 @@
           <div>
             <a class="anchor" href="#self-host">#self-host</a>
             <h2>Run your own relay.</h2>
-            <p class="line">It’s 154 lines of Convex, plus the page it serves.</p>
-            <button class="command" data-copy="ENCLAVE_THEME=field ENCLAVE_COLOR=#ff4a2e npm run deploy"><code><span class="prompt">$</span> ENCLAVE_THEME=field ENCLAVE_COLOR=#ff4a2e npm run deploy</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span></button>
+            <p class="line">The relay and form ship together. <a href="https://github.com/AVGVSTVS96/enclave#host-your-own">Set up Convex</a> and choose a theme.</p>
+            <button class="command" data-copy="ENCLAVE_THEME=field ENCLAVE_COLOR=#ff4a2e bun run deploy"><code><span class="prompt">$</span> ENCLAVE_THEME=field ENCLAVE_COLOR=#ff4a2e bun run deploy</code><svg class="copy" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.25" y="5.25" width="8" height="8" rx="1.75" /><path d="M10.75 5.25V3.5A1.25 1.25 0 0 0 9.5 2.25h-6A1.25 1.25 0 0 0 2.25 3.5v6a1.25 1.25 0 0 0 1.25 1.25h1.75" /></svg><svg class="check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3.25 3.25L13 5" /></svg><span class="copied" aria-live="polite"></span></button>
             <dl class="knobs">
               <div><dt>ENCLAVE_THEME</dt><dd><code>ledger</code>, <code>field</code>, or your own CSS file</dd></div>
               <div><dt>ENCLAVE_COLOR</dt><dd>a color like <code>#ff4a2e</code></dd></div>
@@ -220,10 +219,10 @@
           <a class="anchor" href="#limits">#limits</a>
           <h2>What it can’t protect against.</h2>
           <ul class="limits">
-            <li><b>Whoever runs the relay sends you the page,</b> so they could change it. To trust no one’s relay, <a href="#self-host">run your own</a>.</li>
-            <li><b>Anyone with the link can answer first.</b> They can’t read anything, but they could send a fake answer, and you’d see “This link doesn’t work anymore.”</li>
-            <li><b>A link can claim anyone is asking.</b> Only send secrets to agents you asked for help.</li>
-            <li><b>An agent that wants to read its own vault can.</b> enclave stops accidents, not an agent that’s trying.</li>
+            <li><b>The relay serves the form.</b> You trust its operator to deliver the code that locks your answer. You can <a href="#self-host">run your own</a>.</li>
+            <li><b>Anyone with the link can reply first.</b> Open only the link delivered by the trusted host. It can close after a reply, cancellation or expiry.</li>
+            <li><b>Anyone can choose the sender’s name.</b> Confirm who asked and where the answer will be saved. One reply can be reused.</li>
+            <li><b>A shell on the vault account can read its secrets.</b> Keep the agent on a separate account or machine and expose only the operations you approve.</li>
           </ul>
           <p class="spec"><span>HPKE (RFC 9180)</span><span>X25519</span><span>HKDF-SHA256</span><span>AES-128-GCM</span><span>Web Crypto, no libraries</span></p>
         </div>
