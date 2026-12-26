@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import * as z from "zod";
 
 import { decode, encode } from "./base64url.ts";
+import { unlessMissing, writeAtomically } from "./files.ts";
 import { generateKeyPair, open, seal } from "./hpke.ts";
 
 const itemSchema = z.record(z.string(), z.string());
@@ -27,18 +28,6 @@ const extension = ".enclave";
 
 const isErrno = (error: unknown): error is NodeJS.ErrnoException =>
   error instanceof Error && "code" in error;
-
-const unlessMissing = async <T>(read: Promise<T>): Promise<T | undefined> => {
-  try {
-    return await read;
-  } catch (error) {
-    if (isErrno(error) && error.code === "ENOENT") {
-      return undefined;
-    }
-
-    throw error;
-  }
-};
 
 const linkUnlessThere = async (from: string, to: string) => {
   try {
@@ -85,9 +74,8 @@ export class Store {
       text.encode(JSON.stringify(item)),
     );
 
-    const temporary = await this.temporary(sealed);
-
-    await rename(temporary, this.path(name));
+    await mkdir(path.join(this.dir, this.folder), { mode: 0o700, recursive: true });
+    await writeAtomically(this.path(name), sealed);
   }
 
   async remove(name: string) {
@@ -121,7 +109,7 @@ export class Store {
     const file = path.join(this.dir, "key.json");
     const saved = await unlessMissing(readFile(file, "utf-8"));
 
-    if (saved !== undefined && saved !== "") {
+    if (saved !== undefined) {
       const { publicKey, privateKey } = savedKeys.parse(JSON.parse(saved));
 
       return { publicKey: decode(publicKey), privateKey: decode(privateKey) };
@@ -129,21 +117,13 @@ export class Store {
 
     const { publicKey, privateKey } = await generateKeyPair();
 
-    const temporary = await this.temporary(
-      JSON.stringify({ publicKey: encode(publicKey), privateKey: encode(privateKey) }),
-    );
+    const temporary = path.join(this.dir, `key.${randomUUID()}.tmp`);
+    const data = JSON.stringify({ publicKey: encode(publicKey), privateKey: encode(privateKey) });
 
+    await mkdir(this.dir, { mode: 0o700, recursive: true });
+    await writeFile(temporary, data, { mode: 0o600 });
     await linkUnlessThere(temporary, file);
 
     return await this.load();
-  }
-
-  private async temporary(data: string | Uint8Array) {
-    const file = path.join(this.dir, this.folder, `${randomUUID()}.tmp`);
-
-    await mkdir(path.join(this.dir, this.folder), { mode: 0o700, recursive: true });
-    await writeFile(file, data, { mode: 0o600 });
-
-    return file;
   }
 }

@@ -10,6 +10,9 @@ await build({
   bundle: true,
   splitting: true,
   platform: "node",
+  banner: {
+    js: 'import nodeModule from "node:module"; const require = nodeModule.createRequire(import.meta.url);',
+  },
   format: "esm",
   target: "node22",
   outdir: "dist",

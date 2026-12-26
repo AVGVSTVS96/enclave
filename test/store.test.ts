@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -65,4 +65,10 @@ await test("processes racing on first use agree on one key", async (t) => {
   for (const each of names) {
     assert.deepEqual(await store.get(each), item);
   }
+});
+
+await test("an empty key file stops a save instead of generating keys forever", async (t) => {
+  const dir = await scratch(t);
+  await writeFile(path.join(dir, "key.json"), "");
+  await assert.rejects(new Store(dir).put(name, item), SyntaxError);
 });

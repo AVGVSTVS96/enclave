@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import * as z from "zod";
 
+import { unlessMissing, writeAtomically } from "./files.ts";
+import { withVaultLock } from "./lock.ts";
 import { protonVaults, readProton, toItem, toItems } from "./proton.ts";
 import type { ProtonEntry } from "./proton.ts";
 import { Store } from "./store.ts";
@@ -29,20 +30,10 @@ interface ImportOptions {
   vaults: string[];
 }
 
-const keepsItsName = (
-  entry: ProtonEntry,
-  name: string | undefined,
-  taken: Map<string, Item | true>,
-) => {
+const keepsItsName = (entry: ProtonEntry, name: string, taken: Map<string, Item | true>) => {
   const title = entry.content.title.trim() || "Untitled";
 
-  return (
-    name !== undefined &&
-    name !== "" &&
-    (name === title || name.startsWith(`${title} (`)) &&
-    !taken.has(name) &&
-    Object.keys(toItem(entry.content)).length > 0
-  );
+  return name !== "" && (name === title || name.startsWith(`${title} (`)) && !taken.has(name);
 };
 
 const nameEntries = (entries: ProtonEntry[], before: Manifest, taken: Map<string, Item | true>) => {
@@ -60,133 +51,120 @@ const nameEntries = (entries: ProtonEntry[], before: Manifest, taken: Map<string
     }
   }
 
-  const byContent = new Map(fresh.map((entry) => [entry.content, entry]));
+  const contents = fresh.map(({ content, id, vault }) => ({ ...content, id, vault }));
 
-  for (const [name, , content] of toItems(
-    fresh.map((entry) => entry.content),
-    taken,
-  )) {
-    const entry = byContent.get(content);
-
-    if (entry) {
-      after[entry.id] = { name, vault: entry.vault };
-    }
+  for (const [name, , { id, vault }] of toItems(contents, taken)) {
+    after[id] = { name, vault };
   }
 
   return after;
 };
 
-interface Merge {
-  entry: ProtonEntry;
-  previous: ProtonImport | undefined;
-  existing: Item;
-  seen: Item;
-  firstImport: boolean;
-}
+const localFields = (
+  existing: Item,
+  previous: ProtonImport,
+  seen: Item | undefined,
+  incoming: Item | undefined,
+) =>
+  Object.fromEntries(
+    Object.entries(existing).filter(([field, value]) => {
+      const local = seen ? value !== seen[field] : previous.fields?.includes(field) !== true;
 
-const merge = ({ entry, previous, existing, seen, firstImport }: Merge): Item => {
-  const item = toItem(entry.content);
-  const savedFields = firstImport ? [] : Object.keys(existing);
-  const proton = new Set(previous ? previous.fields : savedFields);
-
-  const added = Object.entries(existing).filter(
-    ([field]) => !proton.has(field) && !(field in item),
+      return local && (incoming?.[field] === undefined || incoming[field] === seen?.[field]);
+    }),
   );
 
-  const changedHere = Object.entries(existing).filter(
-    ([field, value]) => field in seen && value !== seen[field] && item[field] === seen[field],
-  );
+type Incoming = Map<string, ProtonEntry & { item: Item }>;
 
-  return { ...Object.fromEntries(added), ...item, ...Object.fromEntries(changedHere) };
-};
+const applyImport = async ({ home, store, vaults }: ImportOptions, incoming: Incoming) => {
+  const manifest = path.join(home, "proton.json");
+  const saved = await unlessMissing(readFile(manifest, "utf-8"));
+  const before: Manifest = saved === undefined ? {} : manifestSchema.parse(JSON.parse(saved));
+  const lastSeen = new Store(home, "proton");
+  const names = await store.names();
+  const taken = new Map<string, Item | true>(names.map((name) => [name, true]));
+  const local = new Map<string, Item>();
+  const kept: Manifest = {};
 
-const readManifest = async (file: string) => {
-  const saved = await readFile(file, "utf-8").catch(() => "");
+  for (const [id, previous] of Object.entries(before)) {
+    const { name, vault } = previous;
 
-  return saved === "" ? undefined : manifestSchema.parse(JSON.parse(saved));
-};
-
-const takenNames = async (store: ItemStore, saved: Manifest | undefined, read: string[]) => {
-  const protonNames = new Set(Object.values(saved ?? {}).map(({ name }) => name));
-  const storedNames = saved === undefined ? [] : await store.names();
-
-  const taken = new Map<string, Item | true>(
-    storedNames.filter((name) => !protonNames.has(name)).map((name) => [name, true]),
-  );
-
-  for (const { name, vault } of Object.values(saved ?? {})) {
-    if (!read.includes(vault)) {
+    if (!vaults.includes(vault)) {
+      kept[id] = previous;
       taken.set(name, true);
+      continue;
+    }
+
+    const item = incoming.get(id)?.item;
+    const existing = (await store.get(name)) ?? {};
+    const fields = localFields(existing, previous, await lastSeen.get(id), item);
+
+    if (Object.keys(fields).length > 0) {
+      local.set(id, fields);
+    }
+
+    if (item || !local.has(id)) {
+      taken.delete(name);
     }
   }
 
-  return taken;
-};
+  const after = nameEntries([...incoming.values()], before, taken);
+  const imported = new Map<string, string[]>();
 
-export const importFromProton = async ({ home, store, vaults }: ImportOptions) => {
-  const manifest = path.join(home, "proton.json");
-  const saved = await readManifest(manifest);
-  const before = saved ?? {};
-  const lastSeen = new Store(home, "proton");
-  const read = vaults.length > 0 ? vaults : await protonVaults();
-  const perVault = await Promise.all(read.map(readProton));
-  const entries = perVault.flat();
-  const after = nameEntries(entries, before, await takenNames(store, saved, read));
-  const imported = new Map<string, Item>();
-  const sent = new Map<string, [string, Item]>();
-
-  for (const entry of entries) {
-    const target = after[entry.id];
+  for (const [id, { item }] of incoming) {
+    const target = after[id];
 
     if (target) {
-      const previous = before[entry.id];
-      const existing = (await store.get(previous?.name ?? target.name)) ?? {};
-      const seen = (await lastSeen.get(entry.id)) ?? {};
-      const item = toItem(entry.content);
+      const merged = { ...item, ...local.get(id) };
 
-      imported.set(
-        target.name,
-        merge({ entry, previous, existing, seen, firstImport: saved === undefined }),
-      );
+      await store.put(target.name, merged);
+      await lastSeen.put(id, item);
       target.fields = Object.keys(item);
-      sent.set(target.name, [entry.id, item]);
+      imported.set(target.name, Object.keys(merged));
     }
   }
 
-  for (const [name, item] of imported) {
-    await store.put(name, item);
-    const seenNow = sent.get(name);
+  const removed: string[] = [];
 
-    if (seenNow) {
-      await lastSeen.put(...seenNow);
+  for (const [id, { name, vault }] of Object.entries(before)) {
+    if (!vaults.includes(vault)) {
+      continue;
     }
-  }
 
-  const removed = Object.values(before)
-    .filter(({ name, vault }) => read.includes(vault) && !imported.has(name))
-    .map(({ name }) => name);
+    const remaining = after[id] ? undefined : local.get(id);
 
-  for (const name of removed) {
-    await store.remove(name);
-  }
+    if (remaining) {
+      await store.put(name, remaining);
+    } else if (!imported.has(name)) {
+      await store.remove(name);
+      removed.push(name);
+    }
 
-  for (const [id, { vault }] of Object.entries(before)) {
-    if (read.includes(vault) && !after[id]) {
+    if (!after[id]) {
       await lastSeen.remove(id);
     }
   }
 
-  const kept = Object.fromEntries(
-    Object.entries(before).filter(([, { vault }]) => !read.includes(vault)),
+  await writeAtomically(manifest, JSON.stringify({ ...kept, ...after }));
+
+  return { items: [...imported].map(([name, fields]) => ({ name, fields })), removed };
+};
+
+export const importFromProton = async ({ home, store, vaults }: ImportOptions) => {
+  const read = vaults.length > 0 ? vaults : await protonVaults();
+  const perVault = await Promise.all(read.map(readProton));
+  const incoming: Incoming = new Map();
+
+  for (const entry of perVault.flat()) {
+    const item = toItem(entry.content);
+
+    if (Object.keys(item).length > 0) {
+      incoming.set(entry.id, { ...entry, item });
+    }
+  }
+
+  return await withVaultLock(
+    home,
+    async () => await applyImport({ home, store, vaults: read }, incoming),
   );
-
-  const temporary = `${manifest}.${randomUUID()}`;
-
-  await writeFile(temporary, JSON.stringify({ ...kept, ...after }), { mode: 0o600 });
-  await rename(temporary, manifest);
-
-  return {
-    items: [...imported].map(([name, item]) => ({ name, fields: Object.keys(item) })),
-    removed,
-  };
 };

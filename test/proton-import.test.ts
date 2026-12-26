@@ -129,17 +129,76 @@ await test("a field saved onto an imported item stays through re-imports, and a 
   assert.equal(await fieldOf(store, "GitHub", "token"), "ghp_saved");
 });
 
-await test("a first import keeps the fields of a login already saved under the same name", async (t) => {
+await test("a first import leaves same-title local accounts separate, including suffixes", async (t) => {
   const { vault, store, set } = await proton(t);
-  await store.put("GitHub", { token: "ghp_saved" });
+  await store.put("GitHub", { token: "ghp_saved", password: "local" });
+  await store.put("GitHub (me@a.com)", { token: "another" });
 
   await set({ Vault: [login("1", "GitHub", "me@a.com")] });
   await vault.importProton();
-  assert.deepEqual(await store.get("GitHub"), {
-    email: "me@a.com",
+  await vault.importProton();
+  assert.deepEqual(await store.get("GitHub"), { token: "ghp_saved", password: "local" });
+  assert.deepEqual(await store.get("GitHub (me@a.com)"), { token: "another" });
+  assert.deepEqual(await store.get("GitHub (2)"), { email: "me@a.com", password: "x" });
+});
+
+await test("deleting a Proton item leaves local fields and overrides under the old name", async (t) => {
+  const { vault, store, set, home } = await proton(t);
+  await set({ Vault: githubWithNote("old", "from Proton") });
+  await vault.importProton();
+  await vault.save("GitHub", "token", "local");
+  await vault.save("GitHub", "password", "saved here");
+
+  await set({ Vault: [] });
+  assert.deepEqual(await vault.importProton(), { items: [], removed: [] });
+  await vault.importProton();
+  assert.deepEqual(await store.get("GitHub"), { token: "local", password: "saved here" });
+  assert.deepEqual(await new Store(home, "proton").names(), []);
+});
+
+await test("a new Proton account reusing a title cannot inherit the previous account's local fields", async (t) => {
+  const { vault, store, set } = await proton(t);
+  await set({ Vault: githubWithNote("old") });
+  await vault.importProton();
+  await vault.save("GitHub", "token", "local");
+
+  await set({ Vault: [login("2", "GitHub", "other@a.com")] });
+  await vault.importProton();
+  await vault.importProton();
+  assert.deepEqual(await store.get("GitHub"), { token: "local" });
+  assert.deepEqual(await store.get("GitHub (other@a.com)"), {
+    email: "other@a.com",
     password: "x",
-    token: "ghp_saved",
   });
+});
+
+await test("local fields follow a renamed account even when a new account takes its old name", async (t) => {
+  const { vault, store, set } = await proton(t);
+  await set({ Vault: githubWithNote("old") });
+  await vault.importProton();
+  await vault.save("GitHub", "token", "local");
+  await set({
+    Vault: [login("2", "GitHub", "other@a.com"), login("1", "Work", "me@a.com", "new")],
+  });
+
+  const { removed } = await vault.importProton();
+  assert.deepEqual(removed, []);
+  assert.deepEqual(await store.get("GitHub"), { email: "other@a.com", password: "x" });
+  assert.deepEqual(await store.get("Work"), { email: "me@a.com", password: "new", token: "local" });
+});
+
+await test("removing a field or emptying a Proton item keeps a local override", async (t) => {
+  const { vault, store, set } = await proton(t);
+  await set({ Vault: githubWithNote("old", "from Proton") });
+  await vault.importProton();
+  await vault.save("GitHub", "password", "saved here");
+
+  await set({ Vault: github({ email: "me@a.com" }) });
+  await vault.importProton();
+  assert.deepEqual(await store.get("GitHub"), { email: "me@a.com", password: "saved here" });
+  await set({ Vault: github({}) });
+  await vault.importProton();
+  assert.deepEqual(await store.get("GitHub"), { password: "saved here" });
 });
 
 await test("an item imported before field lists keeps the fields hex added on its next import", async (t) => {
@@ -147,6 +206,7 @@ await test("an item imported before field lists keeps the fields hex added on it
   await set({ Vault: [login("1", "GitHub", "me@a.com")] });
   await vault.importProton();
   await vault.save("GitHub", "token", "ghp_saved");
+  await new Store(home, "proton").remove("s/1");
   await writeFile(
     path.join(home, "proton.json"),
     JSON.stringify({ "s/1": { name: "GitHub", vault: "Vault" } }),
@@ -154,6 +214,18 @@ await test("an item imported before field lists keeps the fields hex added on it
 
   await vault.importProton();
   assert.equal(await fieldOf(store, "GitHub", "token"), "ghp_saved");
+});
+
+await test("an empty manifest stops the import before it can overwrite local history", async (t) => {
+  const { vault, store, set, home } = await proton(t);
+  await set({ Vault: githubWithNote("old") });
+  await vault.importProton();
+  await writeFile(path.join(home, "proton.json"), "");
+
+  await set({ Vault: githubWithNote("new") });
+  await assert.rejects(vault.importProton(), SyntaxError);
+  assert.deepEqual(await store.names(), ["GitHub"]);
+  assert.equal(await fieldOf(store, "GitHub", "password"), "old");
 });
 
 await test("an import keeps a value saved over Proton's until Proton changes that field", async (t) => {
