@@ -1,0 +1,9 @@
+[Service]
+User=enclave
+NoNewPrivileges=true
+EnvironmentFile=/etc/enclave/github.env
+ExecStart=/usr/local/libexec/enclave-github.mts
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=5min

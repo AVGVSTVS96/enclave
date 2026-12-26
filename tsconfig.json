@@ -15,5 +15,15 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["convex", "extension", "page", "scripts", "src", "test", "tools", "oxlint.config.ts"]
+  "include": [
+    "convex",
+    "examples",
+    "extension",
+    "page",
+    "scripts",
+    "src",
+    "test",
+    "tools",
+    "oxlint.config.ts"
+  ]
 }

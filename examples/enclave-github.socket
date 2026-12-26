@@ -1,0 +1,9 @@
+[Socket]
+ListenStream=/run/enclave-github.sock
+SocketGroup=enclave-github
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target
