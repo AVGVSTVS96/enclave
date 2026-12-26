@@ -5,21 +5,22 @@ import { text } from "node:stream/consumers";
 import * as z from "zod";
 
 import { parseSignRequest } from "./passkey.ts";
-import { vault } from "./vault.ts";
+import { formatItem, vault } from "./vault.ts";
 
-const usage = `enclave: ask a person for a secret by one-time link, and use it without seeing it
+const usage = `enclave: ask for a secret by one-time link and keep it out of chat
 
   enclave ask <name> [field...]          print a link asking for <name> (fields default to password)
   enclave wait <name>                    wait for the answer and save it to the vault
+  enclave cancel <name>                  close a pending link and discard any uncollected answer
   enclave run VAR=<name>/<field>... cmd  run cmd with secrets in its environment, hidden in its output
   enclave get <name> <field>             print a saved value, for a pipe or $(...)
   enclave save <name> <field>            save a value piped in, like a token you just made
   enclave passkey <name> [field]         let the browser sign in with a saved passkey, once, in the next 5 minutes
   enclave sign                           sign a passkey request from the browser extension (JSON on stdin)
   enclave import proton [vault...]       copy Proton Pass in through pass-cli: every vault, or the ones named
-  enclave list [search]                  saved names and their fields, or the ones matching a name or site
+  enclave list [search]                  saved and pending fields matching a name or site
   enclave rm <name>                      delete a saved item
-  enclave mcp                            serve all of this to an agent over MCP (stdio)
+  enclave mcp [--allow-run]              serve MCP over stdio. --allow-run grants shell access
   enclave --version                      print the version
 
 A field named totp holds a 2FA setup key, and get gives its current code. A field named passkey
@@ -66,6 +67,17 @@ const wait: Command = async (name) => {
   const fields = await vault.wait(name);
 
   console.log(`saved ${name}: ${fields.join(", ")}`);
+
+  return true;
+};
+
+const cancel: Command = async (name) => {
+  if (name === undefined) {
+    return false;
+  }
+
+  await vault.cancel(name);
+  console.log(`cancelled the request for ${name}`);
 
   return true;
 };
@@ -168,7 +180,7 @@ const list: Command = async (name, rest) => {
   const search = [name, ...rest].join(" ").trim();
 
   for (const item of await vault.list(search === "" ? undefined : search)) {
-    console.log(`${item.name}: ${item.fields.join(", ")}`);
+    console.log(formatItem(item));
   }
 
   return true;
@@ -184,16 +196,21 @@ const rm: Command = async (name) => {
   return true;
 };
 
-const mcp: Command = async () => {
+const mcp: Command = async (option, rest) => {
+  if ((option !== undefined && option !== "--allow-run") || rest.length > 0) {
+    return false;
+  }
+
   const { serve } = await import("./mcp.ts");
 
-  await serve(vault);
+  await serve(vault, { allowRun: option === "--allow-run" });
 
   return true;
 };
 
 const commands = new Map<string, Command>([
   ["ask", ask],
+  ["cancel", cancel],
   ["get", get],
   ["import", importFrom],
   ["list", list],
@@ -219,7 +236,7 @@ const main = async (command: string | undefined, name: string | undefined, rest:
     return;
   }
 
-  if (name?.startsWith("-") === true) {
+  if (name?.startsWith("-") === true && command !== "mcp") {
     throw new Error(`there's no ${name} option; enclave --help lists what there is`);
   }
 

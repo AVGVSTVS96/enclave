@@ -3,12 +3,15 @@ import { PassThrough } from "node:stream";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import * as z from "zod";
 
 import packageJson from "../package.json" with { type: "json" };
+import { formatItem } from "./vault.ts";
 import type { Vault } from "./vault.ts";
 
-const instructions = `When you need a password, API key or other secret from the person, ask for it with request_secret rather than in chat, so it stays out of the conversation. wait_for_secret saves it, run_with_secrets uses it without showing you its value, and sign_in_with_passkey signs in with a saved passkey.`;
+const instructions =
+  "Check list_secrets for saved and pending fields first. Ask for secrets with request_secret, never in chat. Call wait_for_secret to save an answer only when the request tells you to. Use sign_in_with_passkey for one sign-in with a saved passkey.";
 
 const waitPatiently = async (
   vault: Vault,
@@ -31,8 +34,22 @@ const waitPatiently = async (
 
 const reply = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
-export const serve = async (vault: Vault) => {
-  const server = new McpServer({ name: "enclave", version: packageJson.version }, { instructions });
+export const serve = async (
+  vault: Vault,
+  {
+    allowRun = false,
+    transport = new StdioServerTransport(),
+  }: { allowRun?: boolean; transport?: Transport } = {},
+) => {
+  const server = new McpServer(
+    { name: "enclave", version: packageJson.version },
+    {
+      instructions: allowRun
+        ? `${instructions} run_with_secrets runs a local command with saved secrets.`
+        : instructions,
+    },
+  );
+
   const elicitations = new Map<string, string>();
 
   server.registerTool(
@@ -40,7 +57,7 @@ export const serve = async (vault: Vault) => {
     {
       title: "Ask for a secret",
       description:
-        "Use this whenever you need a password, API key, 2FA key or other secret from the person, instead of asking in chat. It returns a one-time link; what they type there is locked in their browser for this vault. Then call wait_for_secret.",
+        "Ask for a password, API key, 2FA key or other secret by one-time link. The person's browser locks the answer for this vault. If they decline or dismiss the request, stop.",
       inputSchema: {
         name: z
           .string()
@@ -56,31 +73,48 @@ export const serve = async (vault: Vault) => {
       },
       annotations: { openWorldHint: true },
     },
-    async ({ name, fields }) => {
-      const { url } = await vault.ask(name, fields);
+    async ({ name, fields }, { signal }) => {
+      const request = await vault.ask(name, fields);
 
-      if (server.server.getClientCapabilities()?.elicitation?.url) {
-        const elicitationId = randomUUID();
-        const message = `Open this link to enter ${name}. It's locked on this device before it's sent.`;
-
-        const { action } = await server.server.elicitInput({
-          mode: "url",
-          elicitationId,
-          url,
-          message,
-        });
-
-        if (action === "accept") {
-          elicitations.set(name, elicitationId);
-
-          return reply(
-            `The person has a private link for ${name}. Call wait_for_secret with name "${name}".`,
-          );
-        }
+      if (!server.server.getClientCapabilities()?.elicitation?.url) {
+        return reply(
+          `Send the person this link exactly as it is: ${request.url}\nIt works once and expires 24 hours after creation. Then call wait_for_secret with name "${name}".`,
+        );
       }
 
+      const elicitationId = randomUUID();
+      const message = `Open this link to enter ${fields?.join(", ") ?? "password"} for ${name}. Your browser locks your answer before sending it.`;
+
+      const result = await server.server
+        .elicitInput({ mode: "url", elicitationId, url: request.url, message }, { signal })
+        .catch(() => null);
+
+      if (!result) {
+        throw new Error("The client couldn't confirm the private link. Stop here.");
+      }
+
+      if (result.action === "decline") {
+        const declined = "The person declined the request. Stop here and do not ask again.";
+
+        try {
+          await request.cancel();
+        } catch {
+          return reply(`${declined} The link may still be open.`);
+        }
+
+        elicitations.delete(name);
+
+        return reply(declined);
+      }
+
+      if (result.action !== "accept") {
+        return reply("The person dismissed the request. Stop here unless they ask to resume.");
+      }
+
+      elicitations.set(name, elicitationId);
+
       return reply(
-        `Send the person this link exactly as it is: ${url}\nIt works once, for 24 hours. Then call wait_for_secret with name "${name}".`,
+        `The person has a private link for ${name}. Call wait_for_secret with name "${name}".`,
       );
     },
   );
@@ -117,47 +151,49 @@ export const serve = async (vault: Vault) => {
 
       elicitations.delete(name);
 
-      return reply(`Saved ${name}: ${fields.join(", ")}. Use it with run_with_secrets.`);
+      return reply(`Saved ${name}: ${fields.join(", ")}.`);
     },
   );
 
-  server.registerTool(
-    "run_with_secrets",
-    {
-      title: "Run a command with secrets",
-      description:
-        'Run a program with saved secrets in its environment. Their values are replaced with [hidden VAR] in the output, so you can use a secret without seeing it. A "totp" field gives its current 2FA code. Example: {"command": ["sh", "-c", "curl -H \\"Authorization: Bearer $KEY\\" https://api.example.com/me"], "secrets": {"KEY": "Example/api key"}}',
-      inputSchema: {
-        command: z
-          .array(z.string())
-          .min(1)
-          .describe(
-            'The program and its arguments. Use ["sh", "-c", "…"] for shell syntax, and refer to secrets as $VAR inside it.',
-          ),
-        secrets: z
-          .record(z.string(), z.string())
-          .describe(
-            'Environment variables to set, each from "<name>/<field>", like {"STRIPE_KEY": "Stripe/key"}',
-          ),
+  if (allowRun) {
+    server.registerTool(
+      "run_with_secrets",
+      {
+        title: "Run a command with secrets",
+        description:
+          'Run an arbitrary local command with saved secrets in its environment. Only use trusted commands. Output masks exact values, but commands can still disclose secrets. A "totp" field gives its current 2FA code.',
+        inputSchema: {
+          command: z
+            .array(z.string())
+            .min(1)
+            .describe(
+              'The program and its arguments. Use ["sh", "-c", "…"] for shell syntax, and refer to secrets as $VAR inside it.',
+            ),
+          secrets: z
+            .record(z.string(), z.string())
+            .describe(
+              'Environment variables to set, each from "<name>/<field>", like {"STRIPE_KEY": "Stripe/key"}',
+            ),
+        },
+        annotations: { destructiveHint: true, openWorldHint: true },
       },
-      annotations: { destructiveHint: true, openWorldHint: true },
-    },
-    async ({ command, secrets }) => {
-      const output: string[] = [];
+      async ({ command, secrets }) => {
+        const output: string[] = [];
 
-      const collect = new PassThrough().on("data", (chunk: Buffer) => {
-        output.push(String(chunk));
-      });
+        const collect = new PassThrough().on("data", (chunk: Buffer) => {
+          output.push(String(chunk));
+        });
 
-      const code = await vault.run(command, secrets, {
-        stdin: "ignore",
-        stdout: collect,
-        stderr: collect,
-      });
+        const code = await vault.run(command, secrets, {
+          stdin: "ignore",
+          stdout: collect,
+          stderr: collect,
+        });
 
-      return reply([output.join("").trimEnd(), `[exit code ${code}]`].filter(Boolean).join("\n"));
-    },
-  );
+        return reply([output.join("").trimEnd(), `[exit code ${code}]`].filter(Boolean).join("\n"));
+      },
+    );
+  }
 
   server.registerTool(
     "sign_in_with_passkey",
@@ -183,9 +219,9 @@ export const serve = async (vault: Vault) => {
   server.registerTool(
     "list_secrets",
     {
-      title: "List saved secrets",
+      title: "List saved secrets and pending requests",
       description:
-        "List what's saved in the vault: names and their fields, not their values. Check here before asking the person for something.",
+        "List saved and pending fields by name, without values or links. Check here before asking the person for something.",
       inputSchema: {
         search: z.string().optional().describe('A name or website to match, like "github"'),
       },
@@ -195,16 +231,16 @@ export const serve = async (vault: Vault) => {
       const items = await vault.list(search);
 
       if (items.length > 0) {
-        return reply(items.map((item) => `${item.name}: ${item.fields.join(", ")}`).join("\n"));
+        return reply(items.map(formatItem).join("\n"));
       }
 
       return reply(
         search === undefined || search === ""
           ? "The vault is empty."
-          : `Nothing saved matches ${search}.`,
+          : `Nothing matches ${search}.`,
       );
     },
   );
 
-  await server.connect(new StdioServerTransport());
+  await server.connect(transport);
 };

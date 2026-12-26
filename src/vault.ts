@@ -1,22 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { ConvexClient, ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
 import * as z from "zod";
 
-import { openAnswerJson } from "./answer.ts";
-import { decode, encode } from "./base64url.ts";
-import { generateKeyPair } from "./hpke.ts";
+import { writeAtomically } from "./files.ts";
+import { withVaultLock } from "./lock.ts";
 import { accepts, signAssertion } from "./passkey.ts";
 import type { SignRequest } from "./passkey.ts";
 import { importFromProton } from "./proton-import.ts";
 import { parsePasskey } from "./proton.ts";
+import { openRequests } from "./requests.ts";
 import { runWithSecrets } from "./run.ts";
 import type { Stdio } from "./run.ts";
-import { parseItem, Store } from "./store.ts";
+import { Store } from "./store.ts";
 import type { Item } from "./store.ts";
 import { totp } from "./totp.ts";
 
@@ -29,19 +27,20 @@ export interface VaultOptions {
 
 export type ItemStore = Pick<Store, "get" | "put" | "remove" | "names">;
 
-export interface Request {
-  url: string;
-  wait: () => Promise<string[]>;
+export type { Request } from "./requests.ts";
+
+interface ListedItem {
+  name: string;
+  fields: string[];
+  pending?: string[];
 }
 
-const pendingSchema = z.object({
-  relay: z.string(),
-  token: z.string(),
-  privateKey: z.string(),
-  fields: z.array(z.string()),
-});
+export const formatItem = ({ name, fields, pending }: ListedItem) => {
+  const saved = fields.join(", ");
+  const status = pending ? `(pending: ${pending.join(", ")})` : "";
 
-type Pending = z.infer<typeof pendingSchema>;
+  return `${name}: ${[saved, status].filter(Boolean).join(" ")}`;
+};
 
 const armSchema = z.object({ name: z.string().min(1), field: z.string(), until: z.number() });
 
@@ -50,16 +49,7 @@ const SITE_FIELD = /^(?:urls?|website|original login uri)(?: \d+)?$/u;
 const WHITESPACE = /\s+/u;
 const SECRET_KIND = /^(?<kind>totp|passkey)(?: \d+)?$/u;
 const OWNER_ONLY_DIR = 0o700;
-const OWNER_ONLY_FILE = 0o600;
 const ARMED_FOR_MS = 300_000;
-
-const requests = {
-  open: makeFunctionReference<"mutation", { token: string }, string>("requests:open"),
-  watch: makeFunctionReference<"query", { token: string }, { answer: ArrayBuffer | null } | null>(
-    "requests:watch",
-  ),
-  close: makeFunctionReference<"mutation", { token: string }, null>("requests:close"),
-};
 
 const sites = (item: Item) =>
   Object.entries(item)
@@ -76,13 +66,6 @@ const readJson = async <T>(file: string, schema: z.ZodType<T>): Promise<T | unde
   }
 };
 
-const writeAtomically = async (file: string, json: string) => {
-  const temporary = `${file}.${randomUUID()}`;
-
-  await writeFile(temporary, json, { mode: OWNER_ONLY_FILE });
-  await rename(temporary, file);
-};
-
 const claim = async (file: string) => {
   try {
     await rename(file, `${file}.used`);
@@ -94,39 +77,17 @@ const claim = async (file: string) => {
   }
 };
 
-const watchForAnswer = async (client: ConvexClient, token: string, signal?: AbortSignal) => {
-  const { promise, resolve, reject } = Promise.withResolvers<ArrayBuffer | null>();
-
-  signal?.throwIfAborted();
-  signal?.addEventListener("abort", () => {
-    reject(signal.reason);
-  });
-  client.onUpdate(
-    requests.watch,
-    { token },
-    (request) => {
-      if (!request) {
-        resolve(null);
-      } else if (request.answer) {
-        resolve(request.answer);
-      }
-    },
-    reject,
-  );
-
-  return await promise;
-};
-
 export const openVault = ({
   from = process.env.ENCLAVE_FROM,
   home = process.env.ENCLAVE_HOME ?? path.join(homedir(), ".enclave"),
   relay = process.env.ENCLAVE_RELAY ?? hostedRelay,
   store = new Store(home),
 }: VaultOptions = {}) => {
-  const pendingPath = (name: string) =>
-    path.join(home, "pending", `${encodeURIComponent(name)}.json`);
+  const update = async (name: string, fields: Item) => {
+    await store.put(name, { ...(await store.get(name)), ...fields });
+  };
 
-  const readPending = async (name: string) => await readJson(pendingPath(name), pendingSchema);
+  const { ask, wait, cancel, pendingFields } = openRequests(home, relay, from, update);
   const armed = path.join(home, "armed");
 
   const armFiles = async () => {
@@ -135,103 +96,9 @@ export const openVault = ({
     return files.filter((file) => file.endsWith(".json")).map((file) => path.join(armed, file));
   };
 
-  const waitFor = async (name: string, pending: Pending, signal?: AbortSignal) => {
-    const client = new ConvexClient(pending.relay, { logger: false });
-
-    const forget = async () => {
-      const current = await readPending(name);
-
-      if (current?.token === pending.token) {
-        await rm(pendingPath(name), { force: true });
-      }
-
-      return current !== undefined && current.token !== pending.token;
-    };
-
-    try {
-      const sealed = await watchForAnswer(client, pending.token, signal);
-
-      if (!sealed) {
-        const replaced = await forget();
-
-        throw new Error(
-          replaced ? `a newer link for ${name} replaced this one` : `the link for ${name} expired`,
-        );
-      }
-
-      const json = await openAnswerJson(decode(pending.privateKey), name, new Uint8Array(sealed));
-      const answer = parseItem(json);
-
-      if (!answer || !pending.fields.every((field) => field in answer)) {
-        throw new Error(`the answer for ${name} is incomplete`);
-      }
-
-      const update = Object.fromEntries(
-        pending.fields.map((field) => [field, answer[field] ?? ""]),
-      );
-
-      await store.put(name, { ...(await store.get(name)), ...update });
-      await client.mutation(requests.close, { token: pending.token }).catch(() => null);
-      await forget();
-
-      return pending.fields;
-    } finally {
-      await client.close();
-    }
-  };
-
-  const ask = async (name: string, fields = ["password"]): Promise<Request> => {
-    if (
-      fields.length === 0 ||
-      fields.some((field) => field.trim() === "") ||
-      new Set(fields).size < fields.length
-    ) {
-      throw new Error("ask for at least one field, each with its own name");
-    }
-
-    const token = encode(crypto.getRandomValues(new Uint8Array(32)));
-    const { publicKey, privateKey } = await generateKeyPair();
-
-    const url = await new ConvexHttpClient(relay, { logger: false }).mutation(requests.open, {
-      token,
-    });
-
-    const previous = await readPending(name);
-
-    if (previous) {
-      await new ConvexHttpClient(previous.relay, { logger: false })
-        .mutation(requests.close, { token: previous.token })
-        .catch(() => null);
-    }
-
-    const pending = { relay, token, privateKey: encode(privateKey), fields };
-
-    await mkdir(path.join(home, "pending"), { recursive: true, mode: OWNER_ONLY_DIR });
-    await writeAtomically(pendingPath(name), JSON.stringify(pending));
-
-    const fragment = new URLSearchParams([
-      ...(from !== undefined && from !== "" ? [["from", from]] : []),
-      ["name", name],
-      ...fields.map((field) => ["field", field]),
-      ["key", encode(publicKey)],
-    ]);
-
-    return { url: `${url}#${fragment}`, wait: async () => await waitFor(name, pending) };
-  };
-
-  const wait = async (name: string, signal?: AbortSignal) => {
-    const pending = await readPending(name);
-
-    if (!pending) {
-      throw new Error(`nothing asked for ${name}`);
-    }
-
-    return await waitFor(name, pending, signal);
-  };
-
   const read = async (name: string, field: string) => {
     const item = await store.get(name);
-    const value = item?.[field];
+    const value = item && Object.hasOwn(item, field) ? item[field] : undefined;
 
     if (value === undefined) {
       throw new Error(`no ${field} saved for ${name}`);
@@ -256,7 +123,8 @@ export const openVault = ({
 
   const list = async (search?: string) => {
     const term = search?.toLowerCase();
-    const names = await store.names();
+    const pending = await pendingFields();
+    const names = [...new Set([...(await store.names()), ...pending.keys()])];
 
     const items = await Promise.all(
       names.map(async (name) => ({ name, item: (await store.get(name).catch(() => ({}))) ?? {} })),
@@ -270,29 +138,35 @@ export const openVault = ({
           name.toLowerCase().includes(term) ||
           sites(item).some((site) => site.includes(term)),
       )
-      .map(({ name, item }) => ({ name, fields: Object.keys(item) }));
+      .map(({ name, item }): ListedItem => {
+        const fields = Object.keys(item);
+        const requested = pending.get(name);
+
+        return requested ? { name, fields, pending: requested } : { name, fields };
+      });
   };
 
   const importProton = async (vaults: string[] = []) =>
     await importFromProton({ home, store, vaults });
 
   const passkey = async (name: string, field = "passkey", timeout = ARMED_FOR_MS) => {
-    await read(name, field);
-    await mkdir(armed, { recursive: true, mode: OWNER_ONLY_DIR });
+    await withVaultLock(home, async () => {
+      await read(name, field);
+      await mkdir(armed, { recursive: true, mode: OWNER_ONLY_DIR });
 
-    for (const file of await armFiles()) {
-      const arm = await readJson(file, armSchema);
+      for (const file of await armFiles()) {
+        const arm = await readJson(file, armSchema);
 
-      if (arm?.name === name && arm.field === field) {
-        await rm(file, { force: true });
+        if (arm?.name === name && arm.field === field) {
+          await rm(file, { force: true });
+        }
       }
-    }
 
-    await writeFile(
-      path.join(armed, `${randomUUID()}.json`),
-      JSON.stringify({ name, field, until: Date.now() + timeout }),
-      { mode: OWNER_ONLY_FILE },
-    );
+      await writeAtomically(
+        path.join(armed, `${randomUUID()}.json`),
+        JSON.stringify({ name, field, until: Date.now() + timeout }),
+      );
+    });
   };
 
   const sign = async (request: SignRequest) => {
@@ -327,11 +201,15 @@ export const openVault = ({
   };
 
   const save = async (name: string, field: string, value: string) => {
-    await store.put(name, { ...(await store.get(name)), [field]: value });
+    await withVaultLock(home, async () => {
+      await update(name, { [field]: value });
+    });
   };
 
   const remove = async (name: string) => {
-    await store.remove(name);
+    await withVaultLock(home, async () => {
+      await store.remove(name);
+    });
   };
 
   const run = async (command: string[], secrets: Record<string, string>, stdio?: Stdio) => {
@@ -352,7 +230,7 @@ export const openVault = ({
     return await runWithSecrets(command, Object.fromEntries(values), stdio);
   };
 
-  return { ask, wait, get, save, list, remove, run, importProton, passkey, sign };
+  return { ask, wait, cancel, get, save, list, remove, run, importProton, passkey, sign };
 };
 
 export type Vault = ReturnType<typeof openVault>;

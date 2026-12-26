@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { Store } from "../src/store.ts";
 import { openVault } from "../src/vault.ts";
@@ -141,13 +144,15 @@ await test("a wait that gives up keeps the link, so the next wait can still coll
   assert.deepEqual(await readdir(path.join(home, "pending")), ["Netflix.json"]);
 });
 
-await test("a vault can keep its items in any store, like memory for a one-time answer", async () => {
+await test("a vault can keep its items in any store, like memory for a one-time answer", async (t) => {
+  const { home } = await vaultWith(t, {});
+
   const items = new Map<string, Record<string, string>>([
     ["Netflix", { password: "hunter2", totp: "JBSWY3DPEHPK3PXP" }],
   ]);
 
   const vault = openVault({
-    home: path.join(tmpdir(), "enclave-unused"),
+    home,
     store: {
       get: async (name) => {
         await Promise.resolve();
@@ -181,4 +186,32 @@ await test("save adds a field to an item and keeps the rest", async (t) => {
   await vault.save("npm", "token", "npm_abc");
   assert.equal(await vault.get("npm", "token"), "npm_abc");
   assert.equal(await vault.get("npm", "username"), "octocat");
+});
+
+await test("parallel CLI saves preserve each field", async (t) => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const { home } = await vaultWith(t, {});
+  await Promise.all(
+    ["email", "password", "token"].map(async (field) => {
+      const save = spawn(process.execPath, [cli, "save", "Example", field], {
+        env: { ...process.env, ENCLAVE_HOME: home },
+      });
+
+      save.stdin.end(`test ${field}`);
+      await once(save, "close");
+      assert.equal(save.exitCode, 0);
+    }),
+  );
+  assert.deepEqual(await new Store(home).get("Example"), {
+    email: "test email",
+    password: "test password",
+    token: "test token",
+  });
+});
+
+await test("concurrent arms for the same passkey still allow only one sign-in", async (t) => {
+  const { home, vault } = await vaultWith(t, { GitHub: { passkey } });
+  await Promise.all([vault.passkey("GitHub"), openVault({ home }).passkey("GitHub")]);
+  await vault.sign(request);
+  await assert.rejects(vault.sign(request), /no passkey is ready/u);
 });
