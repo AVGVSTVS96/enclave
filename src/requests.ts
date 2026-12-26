@@ -293,7 +293,8 @@ export const openRequests = ({
 
       return pending.fields;
     } finally {
-      await client.close();
+      // WHY: Node 22 can omit the WebSocket close event on a failed connection, even after abort.
+      client.close().catch(() => null);
     }
   };
 
