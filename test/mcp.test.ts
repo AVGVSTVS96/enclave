@@ -154,16 +154,20 @@ await test("dismissing leaves the request private and pending until the person r
   assert.deepEqual(completed, [accepted]);
 });
 
-await test("a failed elicitation does not relay the private link through an error", async (t) => {
-  const { client } = await connect(t, { allowChatLink: true });
-  client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
+await test("a failed prompt neither exposes the link nor discards an answer already sent", async (t) => {
+  const { client, vault, submit } = await connect(t, { allowChatLink: true });
+  client.setRequestHandler(ElicitRequestSchema, async ({ params }) => {
     assert.equal(params.mode, "url");
+    await submit(params.url, { password: "kept" });
 
-    throw new Error(`Can't open ${params.url}`);
+    throw new Error(`Lost connection after opening ${params.url}`);
   });
   const response = await client.callTool(ask);
   assert.equal(response.isError, true);
+  assert.match(message(response), /host can check the pending request/u);
   assert.doesNotMatch(message(response), /https?:|wait_for_secret/u);
+  await vault.wait("Example");
+  assert.equal(await vault.get("Example", "password"), "kept");
 });
 
 await test("the default MCP server neither advertises nor accepts commands", async (t) => {

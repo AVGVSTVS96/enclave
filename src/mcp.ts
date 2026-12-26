@@ -105,7 +105,10 @@ export const serve = async (
         .catch(() => null);
 
       if (!result) {
-        throw new Error("The client couldn't confirm the private link. Stop here.");
+        // WHY: Delivery can fail after the person has already answered.
+        throw new Error(
+          "The client couldn’t confirm the private link. Stop here. The host can check the pending request or cancel it.",
+        );
       }
 
       if (result.action === "decline") {
