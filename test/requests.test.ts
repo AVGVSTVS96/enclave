@@ -150,10 +150,11 @@ await test("after a failed cancellation only the host can retry closure", async 
   await assert.rejects(restarted.wait("Example"), /cancelled/u);
   await submit(first.url, { password: "too late" });
   await assert.rejects(first.wait(), /no longer pending/u);
-  assert.deepEqual(await vault.list(), []);
+  assert.deepEqual(await vault.list(), [{ name: "Example", fields: [], needsClose: true }]);
   failClose();
   await restarted.cancel("Example");
   assert.equal(closed.size, 1);
+  assert.deepEqual(await vault.list(), []);
   const replacement = await restarted.ask("Example");
   assert.notEqual(replacement.url, first.url);
 });

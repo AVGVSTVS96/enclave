@@ -71,7 +71,7 @@ export const openVault = ({
     });
   };
 
-  const { ask, wait, cancel, pendingFields } = openRequests({ ...options, home, save: update });
+  const { ask, wait, cancel, requestStates } = openRequests({ ...options, home, save: update });
   const armed = path.join(home, "armed");
 
   const armFiles = async () => {
@@ -107,7 +107,7 @@ export const openVault = ({
 
   const list = async (search?: string) => {
     const term = search?.toLowerCase();
-    const pending = await pendingFields();
+    const pending = await requestStates();
     const names = [...new Set([...(await store.names()), ...pending.keys()])];
 
     const items = await Promise.all(
@@ -122,12 +122,11 @@ export const openVault = ({
           name.toLowerCase().includes(term) ||
           sites(item).some((site) => site.includes(term)),
       )
-      .map(({ name, item }): ListedItem => {
-        const fields = Object.keys(item);
-        const requested = pending.get(name);
-
-        return requested ? { name, fields, pending: requested } : { name, fields };
-      });
+      .map(({ name, item }): ListedItem => ({
+        name,
+        fields: Object.keys(item),
+        ...pending.get(name),
+      }));
   };
 
   const importProton = async (vaults: string[] = []) =>

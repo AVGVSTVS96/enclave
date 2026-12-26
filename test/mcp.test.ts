@@ -34,7 +34,12 @@ const connect = async (
   {
     supportsUrl = true,
     ...options
-  }: { supportsUrl?: boolean; allowRun?: boolean; allowPasskey?: boolean } = {},
+  }: {
+    supportsUrl?: boolean;
+    allowRun?: boolean;
+    allowPasskey?: boolean;
+    allowChatLink?: boolean;
+  } = {},
 ) => {
   const { home, relay, submit, failClose, calls } = await mockRelay(t);
   const vault = openVault({ home, relay, from: "Test" });
@@ -61,8 +66,18 @@ const message = (result: Awaited<ReturnType<Client["callTool"]>>) => {
   return content.text;
 };
 
-await test("a client without URL elicitation gets the one-time link to send", async (t) => {
-  const { client, relay } = await connect(t, { supportsUrl: false });
+await test("a private prompt is required before opening a request by default", async (t) => {
+  const { client, calls, vault } = await connect(t, { supportsUrl: false });
+  const result = await client.callTool(ask);
+  assert.equal(result.isError, true);
+  assert.match(message(result), /private link prompt/u);
+  assert.doesNotMatch(message(result), /https?:|wait_for_secret/u);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await vault.list(), []);
+});
+
+await test("a trusted client without URL elicitation can opt in to a link in chat", async (t) => {
+  const { client, relay } = await connect(t, { supportsUrl: false, allowChatLink: true });
   const response = message(await client.callTool(ask));
   assert.ok(response.includes(relay));
   assert.match(response, /wait_for_secret/u);
@@ -85,7 +100,10 @@ await test("a relay error closing a link cannot turn a refusal into a retry", as
   const response = message(await client.callTool(ask));
   assert.match(response, /declined.*may still be open/u);
   assert.doesNotMatch(response, /https?:|wait_for_secret/u);
-  assert.deepEqual(await vault.list(), []);
+  assert.deepEqual(await vault.list(), [{ name: "Example", fields: [], needsClose: true }]);
+  const list = message(await client.callTool({ name: "list_secrets" }));
+  assert.match(list, /host must retry enclave cancel/u);
+  assert.doesNotMatch(list, /pending|https?:/u);
 });
 
 await test("dismissing leaves the request private and pending until the person resumes", async (t) => {
@@ -136,7 +154,7 @@ await test("dismissing leaves the request private and pending until the person r
 });
 
 await test("a failed elicitation does not relay the private link through an error", async (t) => {
-  const { client } = await connect(t);
+  const { client } = await connect(t, { allowChatLink: true });
   client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
     assert.equal(params.mode, "url");
 
@@ -185,7 +203,14 @@ await test("Proton MCP offers only handoff and rejects both local privileges", a
   const home = await mkdtemp(path.join(tmpdir(), "enclave-"));
   const inbox = openProton({ home, shareId: `${"s".repeat(86)}==`, relay: "http://127.0.0.1:9" });
   const [peer, transport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "test", version: "1" });
+
+  const client = new Client(
+    { name: "test", version: "1" },
+    {
+      capabilities: { elicitation: { url: {} } },
+    },
+  );
+
   t.after(async () => {
     await client.close();
     await rm(home, { recursive: true, force: true });

@@ -15,7 +15,7 @@ const usage = `enclave: ask for a secret by one-time link and keep it out of cha
   enclave wait <name>                    wait for the answer and save it to the vault
   enclave cancel <name>                  close a pending link and discard any uncollected answer
   enclave list [search]                  saved and pending fields matching a name or site
-  enclave mcp [--allow-run] [--allow-passkey]  serve MCP over stdio
+  enclave mcp [options]                  serve MCP over stdio
   enclave --version                      print the version
 
 With ENCLAVE_PROTON_SHARE set to a Proton Pass share ID, ask for a password, key or token,
@@ -32,6 +32,8 @@ With the local vault (default):
   enclave import proton [vault...]       copy Proton Pass in through pass-cli: every vault, or the ones named
   enclave rm <name>                      delete a saved item
 
+MCP asks through a private URL prompt. --allow-chat-link lets a trusted agent relay the link
+if the client has no prompt. Anyone with the link can answer first.
 For trusted local MCP clients only, --allow-run grants shell access and --allow-passkey
 allows sign-in. Neither option is available with Proton Pass.
 
@@ -246,7 +248,9 @@ const forget: Command = async (name, rest) => {
 const mcp: Command = async (option, rest) => {
   const flags = option === undefined ? [] : [option, ...rest];
 
-  if (!flags.every((flag) => flag === "--allow-run" || flag === "--allow-passkey")) {
+  const options = new Set(["--allow-run", "--allow-passkey", "--allow-chat-link"]);
+
+  if (!flags.every((flag) => options.has(flag))) {
     return false;
   }
 
@@ -255,6 +259,7 @@ const mcp: Command = async (option, rest) => {
   await serve(inbox(), {
     allowRun: flags.includes("--allow-run"),
     allowPasskey: flags.includes("--allow-passkey"),
+    allowChatLink: flags.includes("--allow-chat-link"),
   });
 
   return true;

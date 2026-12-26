@@ -31,16 +31,19 @@ export interface ListedItem {
   name: string;
   fields: string[];
   pending?: string[];
+  needsClose?: boolean;
   unconfirmed?: boolean;
 }
 
-export const formatItem = ({ name, fields, pending, unconfirmed }: ListedItem) => {
-  const saved = fields.join(", ");
-  const status = pending ? `(pending: ${pending.join(", ")})` : "";
+export const formatItem = ({ name, fields, pending, needsClose, unconfirmed }: ListedItem) => {
+  const parts = [
+    fields.join(", "),
+    pending && `(pending: ${pending.join(", ")})`,
+    needsClose === true && "(cancelled, host must retry enclave cancel)",
+    unconfirmed === true && "(check Proton Pass before retrying)",
+  ];
 
-  const warning = unconfirmed === true ? "(check Proton Pass before retrying)" : "";
-
-  return `${name}: ${[saved, status, warning].filter(Boolean).join(" ")}`;
+  return `${name}: ${parts.filter(Boolean).join(" ")}`;
 };
 
 export interface Request {
@@ -202,18 +205,21 @@ export const openRequests = ({
     }
   };
 
-  const pendingFields = async () => {
-    const fields = new Map<string, string[]>();
+  const requestStates = async () => {
+    const states = new Map<string, Pick<ListedItem, "pending" | "needsClose">>();
 
     for (const name of await jsonNames(dir)) {
       const pending = await read(name).catch(() => null);
 
-      if (pending && pending.privateKey !== null) {
-        fields.set(name, pending.fields);
+      if (pending) {
+        states.set(
+          name,
+          pending.privateKey === null ? { needsClose: true } : { pending: pending.fields },
+        );
       }
     }
 
-    return fields;
+    return states;
   };
 
   const requirePending = async (name: string) => {
@@ -389,5 +395,5 @@ export const openRequests = ({
     await finish(name, await requirePending(name), "cancel");
   };
 
-  return { ask, wait, cancel, pendingFields };
+  return { ask, wait, cancel, requestStates };
 };

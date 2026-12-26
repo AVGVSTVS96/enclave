@@ -138,7 +138,7 @@ export const openProton = ({ shareId, home: root = defaultHome(), ...options }: 
     await writeAtomically(file(name), JSON.stringify({ request, fields, itemId }));
   };
 
-  const { ask, wait, cancel, pendingFields } = openRequests({
+  const { ask, wait, cancel, requestStates } = openRequests({
     ...options,
     home,
     destination: "proton",
@@ -174,7 +174,7 @@ export const openProton = ({ shareId, home: root = defaultHome(), ...options }: 
   };
 
   const list = async (search = "") => {
-    const pending = await pendingFields();
+    const pending = await requestStates();
     const names = new Set([...(await jsonNames(dir)), ...pending.keys()]);
     const items: ListedItem[] = [];
 
@@ -190,8 +190,7 @@ export const openProton = ({ shareId, home: root = defaultHome(), ...options }: 
       }
 
       const fields = saved?.itemId === undefined ? [] : saved.fields;
-      const requested = pending.get(name);
-      const item: ListedItem = requested ? { name, fields, pending: requested } : { name, fields };
+      const item: ListedItem = { name, fields, ...pending.get(name) };
 
       if (saved && saved.itemId === undefined) {
         item.unconfirmed = true;

@@ -21,8 +21,14 @@ export const serve = async (
   {
     allowRun = false,
     allowPasskey = false,
+    allowChatLink = false,
     transport = new StdioServerTransport(),
-  }: { allowRun?: boolean; allowPasskey?: boolean; transport?: Transport } = {},
+  }: {
+    allowRun?: boolean;
+    allowPasskey?: boolean;
+    allowChatLink?: boolean;
+    transport?: Transport;
+  } = {},
 ) => {
   const proton = "ref" in vault;
 
@@ -71,9 +77,18 @@ export const serve = async (
       annotations: { openWorldHint: true },
     },
     async ({ name, fields }, { signal }) => {
+      const privateLink = server.server.getClientCapabilities()?.elicitation?.url;
+
+      if (!privateLink && !allowChatLink) {
+        throw new Error(
+          "This client has no private link prompt. Ask the host to deliver the link directly. Never ask for the secret in chat.",
+        );
+      }
+
+      signal.throwIfAborted();
       const request = await vault.ask(name, fields);
 
-      if (!server.server.getClientCapabilities()?.elicitation?.url) {
+      if (!privateLink) {
         return reply(
           `Send the person this link exactly as it is: ${request.url}\nIt works once and expires 24 hours after creation. Then call wait_for_secret with name "${name}".`,
         );
@@ -92,14 +107,13 @@ export const serve = async (
 
       if (result.action === "decline") {
         const declined = "The person declined the request. Stop here and do not ask again.";
+        elicitations.delete(name);
 
         try {
           await request.cancel();
         } catch {
           return reply(`${declined} The link may still be open.`);
         }
-
-        elicitations.delete(name);
 
         return reply(declined);
       }
@@ -126,6 +140,7 @@ export const serve = async (
     },
     async ({ name }, { signal }) => {
       const patience = AbortSignal.timeout(45_000);
+      const elicitationId = elicitations.get(name);
       let message: string;
 
       try {
@@ -146,13 +161,12 @@ export const serve = async (
         ({ message } = error);
       }
 
-      const elicitationId = elicitations.get(name);
-
-      if (elicitationId !== undefined) {
-        await server.server.createElicitationCompletionNotifier(elicitationId)();
+      if (elicitationId !== undefined && elicitations.get(name) === elicitationId) {
+        elicitations.delete(name);
+        await server.server
+          .createElicitationCompletionNotifier(elicitationId)()
+          .catch(() => null);
       }
-
-      elicitations.delete(name);
 
       return reply(message);
     },
