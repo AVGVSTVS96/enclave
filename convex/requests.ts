@@ -24,6 +24,8 @@ const find = async (ctx: QueryCtx, slug: string) =>
     .withIndex("slug", (q) => q.eq("slug", slug))
     .unique();
 
+const expiresAt = (request: { _creationTime: number }) => request._creationTime + lifetime;
+
 const slugOf = async (token: string) => {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
 
@@ -47,7 +49,29 @@ export const watch = query({
   handler: async (ctx, { token }) => {
     const request = await find(ctx, await slugOf(token));
 
-    return request && { answer: request.answer ?? null };
+    return request && { answer: request.answer ?? null, expiresAt: expiresAt(request) };
+  },
+});
+
+// WHY: Queries can stay cached past expiry. Only the relay clock can invalidate a pending key.
+export const remaining = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const request = await find(ctx, await slugOf(token));
+
+    if (!request) {
+      return 0;
+    }
+
+    const left = expiresAt(request) - Date.now();
+
+    if (left <= 0) {
+      await ctx.db.delete("requests", request._id);
+
+      return 0;
+    }
+
+    return left;
   },
 });
 
@@ -62,12 +86,12 @@ export const close = mutation({
   },
 });
 
-export const isOpen = internalQuery({
+export const openUntil = internalQuery({
   args: { slug: v.string() },
   handler: async (ctx, { slug }) => {
     const request = await find(ctx, slug);
 
-    return request !== null && request.answer === undefined;
+    return request && request.answer === undefined ? expiresAt(request) : null;
   },
 });
 
@@ -76,7 +100,7 @@ export const fill = internalMutation({
   handler: async (ctx, { slug, answer }) => {
     const request = await find(ctx, slug);
 
-    if (!request) {
+    if (!request || expiresAt(request) <= Date.now()) {
       return false;
     }
 

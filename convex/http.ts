@@ -22,7 +22,8 @@ http.route({
       return new Response("Not found", { status: 404 });
     }
 
-    const open = await ctx.runQuery(internal.requests.isOpen, { slug });
+    const deadline = await ctx.runQuery(internal.requests.openUntil, { slug });
+    const open = deadline !== null && deadline > Date.now();
 
     return new Response(html.replace("%state%", open ? "open" : "gone"), {
       headers: {

@@ -29,25 +29,55 @@ const pendingSchema = z.object({
 
 type Pending = z.infer<typeof pendingSchema>;
 
-const answerSchema = z.object({ answer: z.instanceof(ArrayBuffer).nullable() }).nullable();
+const answerSchema = z
+  .object({ answer: z.instanceof(ArrayBuffer).nullable(), expiresAt: z.number().optional() })
+  .nullable();
+
 const open = makeFunctionReference<"mutation", { token: string }, string>("requests:open");
 
 const watch = makeFunctionReference<
   "query",
   { token: string },
-  { answer: ArrayBuffer | null } | null
+  { answer: ArrayBuffer | null; expiresAt?: number } | null
 >("requests:watch");
+
+const remaining = makeFunctionReference<"mutation", { token: string }, number>(
+  "requests:remaining",
+);
 
 const close = makeFunctionReference<"mutation", { token: string }, null>("requests:close");
 
 const http = (relay: string) => new ConvexHttpClient(relay, { logger: false });
 
+const timeLeft = async (client: ConvexClient | ConvexHttpClient, token: string) =>
+  z
+    .number()
+    .nonnegative()
+    .parse(await client.mutation(remaining, { token }));
+
 const watchForAnswer = async (client: ConvexClient, token: string, signal?: AbortSignal) => {
   signal?.throwIfAborted();
   const { promise, resolve, reject } = Promise.withResolvers<ArrayBuffer | null>();
+  let timer: NodeJS.Timeout | undefined;
+  let finished = false;
 
   const abort = () => {
     reject(signal?.reason);
+  };
+
+  const check = async (answer: ArrayBuffer | null) => {
+    const left = await timeLeft(client, token);
+
+    if (left === 0) {
+      resolve(null);
+    } else if (answer) {
+      resolve(answer);
+    } else if (!finished) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        check(null).catch(reject);
+      }, left);
+    }
   };
 
   signal?.addEventListener("abort", abort);
@@ -61,8 +91,13 @@ const watchForAnswer = async (client: ConvexClient, token: string, signal?: Abor
 
         if (!result.success) {
           reject(new Error("the relay returned an invalid answer"));
-        } else if (result.data === null || result.data.answer !== null) {
-          resolve(result.data?.answer ?? null);
+        } else if (result.data === null) {
+          resolve(null);
+        } else if (result.data.expiresAt !== undefined) {
+          clearTimeout(timer);
+          check(result.data.answer).catch(reject);
+        } else if (result.data.answer !== null) {
+          resolve(result.data.answer);
         }
       },
       reject,
@@ -70,6 +105,8 @@ const watchForAnswer = async (client: ConvexClient, token: string, signal?: Abor
 
     return await promise;
   } finally {
+    finished = true;
+    clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
 };
@@ -197,11 +234,13 @@ export const openRequests = (
     const previous = await read(name);
 
     if (previous) {
-      const status = answerSchema.parse(
-        await http(previous.relay).query(watch, { token: previous.token }),
-      );
+      const client = http(previous.relay);
+      const status = answerSchema.parse(await client.query(watch, { token: previous.token }));
 
-      if (status === null) {
+      if (
+        status === null ||
+        (status.expiresAt !== undefined && (await timeLeft(client, previous.token)) === 0)
+      ) {
         await finish(name, previous);
       } else if (
         status.answer === null &&

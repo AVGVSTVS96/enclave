@@ -1,81 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 
-import { ConvexClient, ConvexHttpClient } from "convex/browser";
-import { getFunctionName } from "convex/server";
-import type { FunctionReference } from "convex/server";
-
-import { sealAnswer } from "../src/answer.ts";
-import { decode } from "../src/base64url.ts";
 import { Store } from "../src/store.ts";
 import { openVault } from "../src/vault.ts";
+import { mockRelay } from "./relay.ts";
 
 const setup = async (t: TestContext) => {
-  const home = await mkdtemp(path.join(tmpdir(), "enclave-"));
-  t.after(async () => {
-    await rm(home, { recursive: true, force: true });
-  });
-
-  const relay = "http://127.0.0.1:9";
+  const { home, relay, submit, closed } = await mockRelay(t);
   const vault = openVault({ home, relay });
   const store = new Store(home);
   const pending = path.join(home, "pending", "Example.json");
-  const closed = new Set<string>();
-  let answer: ArrayBuffer | null = null;
-  let opened = 0;
-
-  const status = (token: string) => (closed.has(token) ? null : { answer });
-
-  t.mock.method(
-    ConvexHttpClient.prototype,
-    "mutation",
-    async (fn: FunctionReference<"mutation">, { token }: { token: string }) => {
-      await Promise.resolve();
-
-      if (getFunctionName(fn) === "requests:close") {
-        closed.add(token);
-
-        return null;
-      }
-
-      opened += 1;
-      answer = null;
-
-      return `${relay}/${opened}`;
-    },
-  );
-  t.mock.method(
-    ConvexHttpClient.prototype,
-    "query",
-    (_fn: FunctionReference<"query">, { token }: { token: string }) => status(token),
-  );
-  t.mock.method(
-    ConvexClient.prototype,
-    "onUpdate",
-    (
-      _fn: FunctionReference<"query">,
-      { token }: { token: string },
-      update: (value: ReturnType<typeof status>) => void,
-    ) => {
-      update(status(token));
-    },
-  );
-
-  const submit = async (url: string, data: Record<string, string>) => {
-    const fields = new URLSearchParams(new URL(url).hash.slice(1));
-
-    const sealed = await sealAnswer(
-      decode(fields.get("key") ?? ""),
-      fields.get("name") ?? "",
-      data,
-    );
-
-    answer = sealed.buffer;
-  };
 
   return { home, vault, store, pending, submit, closed };
 };
@@ -158,4 +95,31 @@ await test("a pending file from before resumable URLs can still be collected", a
   await submit(url, { password: "legacy" });
   await vault.wait("Example");
   assert.equal(await vault.get("Example", "password"), "legacy");
+});
+
+await test("the deadline applies even when a relay query is cached or cleanup is late", async (t) => {
+  const { home, relay, expireAt, submit } = await mockRelay(t);
+  const vault = openVault({ home, relay });
+  const { url } = await vault.ask("Example");
+  await submit(url, { password: "late" });
+  expireAt(Date.now() - 1);
+  await assert.rejects(vault.wait("Example"), /expired/u);
+  assert.deepEqual(await vault.list(), []);
+  const request = await vault.ask("Example");
+  expireAt(Date.now() + 25);
+  await assert.rejects(request.wait(), /expired/u);
+  assert.deepEqual(await vault.list(), []);
+});
+
+await test("a fast host clock cannot erase a live pending key or a filled answer", async (t) => {
+  const { home, relay, expireAt, submit } = await mockRelay(t);
+  const vault = openVault({ home, relay });
+  const { url } = await vault.ask("Example");
+  expireAt(6000, 1000);
+  const resumed = await vault.ask("Example");
+  assert.equal(resumed.url, url);
+  await submit(url, { password: "on time" });
+  await assert.rejects(vault.ask("Example"), /wait/u);
+  await vault.wait("Example");
+  assert.equal(await vault.get("Example", "password"), "on time");
 });
