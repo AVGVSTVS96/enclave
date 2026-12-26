@@ -24,6 +24,7 @@
         display: flex;
         flex-direction: column;
         gap: 1.25rem;
+        overflow-wrap: anywhere;
       }
 
       form,
@@ -35,6 +36,7 @@
 
       [data-state="ask"] #ask,
       [data-state="sent"] #sent,
+      [data-state="declined"] #declined,
       [data-state="gone"] #gone,
       [data-state="broken"] #broken,
       [data-state="old"] #old {
@@ -54,8 +56,24 @@
         display: inline;
       }
 
-      h1 {
-        overflow-wrap: anywhere;
+      .notice {
+        font-size: 0.9rem;
+        text-wrap: pretty;
+      }
+
+      .actions {
+        display: grid;
+        gap: 0.35rem;
+      }
+
+      .decline {
+        justify-self: center;
+        min-height: 44px;
+        padding: 0.6rem 1rem;
+        background: none;
+        color: inherit;
+        font-size: 0.85rem;
+        font-weight: 500;
       }
 
       #fields {
@@ -70,7 +88,8 @@
         display: flex;
       }
 
-      input {
+      input,
+      textarea {
         flex: 1;
         width: 100%;
         min-width: 0;
@@ -81,13 +100,25 @@
         outline: none;
       }
 
+      textarea {
+        resize: vertical;
+        min-height: 5rem;
+      }
+
       button {
         border: 0;
         font: inherit;
         cursor: pointer;
       }
 
-      .send:disabled {
+      .clear {
+        padding: 0 0.25rem;
+        color: inherit;
+        background: none;
+        font-size: 0.8rem;
+      }
+
+      button:disabled {
         opacity: 0.5;
         cursor: default;
       }
@@ -101,6 +132,20 @@
         color: inherit;
         background: none;
       }
+
+      @media (max-height: 40rem) {
+        #ask {
+          gap: 0.75rem;
+        }
+
+        #ask .lead {
+          margin-bottom: -0.5rem;
+        }
+
+        .actions {
+          gap: 0;
+        }
+      }
     </style>
     <style>
       %theme%
@@ -108,22 +153,33 @@
   </head>
   <body>
     <main>
-      <form id="ask">
-        <p class="lead"><span data-from>Your assistant</span> is asking for</p>
-        <h1 id="name"></h1>
+      <form id="ask" autocomplete="off">
+        <p class="lead">Private request<span id="requester" hidden> from <bdi></bdi></span></p>
+        <h1 id="name" dir="auto"></h1>
+        <p class="notice" id="trust">Only send if you expected this request and trust the sender.</p>
         <div id="fields"></div>
-        <button class="send" type="submit">Send to <span data-from>your assistant</span></button>
-        <p class="error" role="alert" hidden>That didn’t go through. Check your internet and try again.</p>
+        <div class="actions">
+          <p class="notice">One reply per link. <span id="reuse">Whoever asked can save and reuse your answer.</span></p>
+          <button class="send" type="submit">Lock and send</button>
+          <button class="decline" type="submit" formnovalidate hidden>Decline request</button>
+          <p class="error" role="alert" hidden></p>
+        </div>
       </form>
 
-      <section id="sent">
+      <section id="sent" role="status">
         <h1>Sent</h1>
-        <p>Only <span data-from>your assistant</span> can read it. You can close this page now.</p>
+        <p>Your answer is locked and ready to collect.</p>
+        <p>You can close this page.</p>
       </section>
 
-      <section id="gone">
-        <h1>This link doesn’t work anymore</h1>
-        <p>It was already used, or it expired. Ask <span data-from>your assistant</span> for a new one.</p>
+      <section id="declined" role="status">
+        <h1>Request declined</h1>
+        <p>Only your decision was sent. You can close this page.</p>
+      </section>
+
+      <section id="gone" role="status">
+        <h1>This link is closed</h1>
+        <p>It may have been used, canceled or expired. Ask for a new link if you still need one.</p>
       </section>
 
       <section id="broken">
@@ -137,33 +193,34 @@
       </section>
 
       <footer>
-        <ol class="route" aria-label="Who holds your secret">
+        <ol class="route" aria-label="How your answer travels">
           <li class="you">
             <b>you</b>
             <mark data-show="ask">what you type</mark>
-            <span data-show="sent">cleared</span>
+            <span data-show="sent">form cleared</span>
           </li>
           <li class="relay">
             <b>relay</b>
-            <span data-show="ask">nothing yet</span>
-            <span data-show="sent"><span class="bytes"></span> locked bytes</span>
-            <span data-show="gone">deleted</span>
+            <span data-show="ask">encrypted data only</span>
+            <span data-show="sent"><span class="bytes"></span> encrypted bytes</span>
+            <span data-show="gone">link closed</span>
           </li>
           <li class="agent">
-            <b data-from>assistant</b>
-            <span data-show="ask">the only key</span>
-            <mark data-show="sent">the only key</mark>
+            <b>recipient</b>
+            <span data-show="ask">has the key</span>
+            <mark data-show="sent">can collect it</mark>
           </li>
         </ol>
-        <p class="spec"><span data-show="sent"><span class="bytes"></span> locked bytes</span> <span>HPKE · X25519 · AES-128-GCM</span></p>
+        <p class="spec"><span data-show="sent"><span class="bytes"></span> encrypted bytes</span> <span>HPKE · X25519 · AES-128-GCM</span></p>
       </footer>
     </main>
 
     <template id="field">
       <div>
-        <label></label>
+        <label dir="auto"></label>
         <div class="input">
-          <input required autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <input required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <button class="clear" type="button" hidden>Clear</button>
           <button class="reveal" type="button" hidden>Show</button>
         </div>
       </div>

@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "logo": "bun logo/gen.mjs",
+    "page": "node page.mjs",
     "contrast": "bun contrast.mjs"
   },
   "devDependencies": {

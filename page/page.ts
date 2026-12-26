@@ -3,7 +3,7 @@ import { decode } from "../src/base64url.ts";
 
 const EMAIL = /^e-?mail$/iu;
 const USERNAME = /^(?:user(?:name)?|login|account)$/iu;
-const PASSWORD = /password/iu;
+const LINE_BREAK = /\r\n?|\n/u;
 const WORD_BREAK = /[\s_-]+/u;
 const ACRONYM = /^(?:ssn|pin|cvv|cvc|api|id|url|iban|ein)$/iu;
 const GONE = 410;
@@ -11,7 +11,7 @@ const TOO_LARGE = 413;
 
 const root = document.documentElement;
 const link = new URLSearchParams(location.hash.slice(1));
-const from = link.get("from");
+const from = link.get("from")?.trim();
 const name = link.get("name");
 const fields = link.getAll("field");
 
@@ -56,7 +56,101 @@ const labelFor = (field: string) => {
     .map((word) => (ACRONYM.test(word) ? word.toUpperCase() : word))
     .join(" ");
 
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : field;
+};
+
+const secretField = (
+  input: HTMLInputElement,
+  reveal: HTMLButtonElement,
+  clear: HTMLButtonElement,
+) => {
+  const editor = document.createElement("textarea");
+
+  Object.assign(editor, {
+    id: input.id,
+    required: true,
+    autocomplete: "off",
+    autocapitalize: "off",
+    autocorrect: false,
+    spellcheck: false,
+    rows: 3,
+  });
+
+  // WHY: A textarea normalizes CRLF and exposes its value to screen readers even when visually masked.
+  let multiline = "";
+
+  const render = () => {
+    const masked = input.type === "password";
+
+    reveal.textContent = masked ? "Show" : "Hide";
+    clear.hidden = !masked || !multiline;
+    input.readOnly = masked && multiline !== "";
+    input.required = !multiline;
+    input.placeholder = multiline ? `${multiline.split(LINE_BREAK).length} lines` : "";
+
+    if (!masked && multiline) {
+      editor.value = multiline;
+      input.replaceWith(editor);
+    } else {
+      editor.value = "";
+      editor.replaceWith(input);
+    }
+  };
+
+  reveal.hidden = false;
+  reveal.addEventListener("click", () => {
+    input.type = input.type === "password" ? "text" : "password";
+
+    if (editor.isConnected && !LINE_BREAK.test(multiline)) {
+      input.value = multiline;
+      multiline = "";
+    }
+
+    render();
+  });
+
+  editor.addEventListener("input", () => {
+    multiline = editor.value;
+  });
+
+  input.addEventListener("paste", (event) => {
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+
+    if (!LINE_BREAK.test(text)) {
+      return;
+    }
+
+    event.preventDefault();
+    const before = input.value.slice(0, input.selectionStart ?? input.value.length);
+    const after = input.value.slice(input.selectionEnd ?? input.value.length);
+
+    multiline = before + text + after;
+    input.value = "";
+    render();
+
+    if (editor.isConnected) {
+      editor.focus();
+    }
+  });
+
+  const forget = () => {
+    multiline = "";
+    input.value = "";
+    render();
+  };
+
+  clear.addEventListener("click", () => {
+    forget();
+    input.focus();
+  });
+  input.addEventListener("keydown", (event) => {
+    if (multiline && (event.key === "Backspace" || event.key === "Delete")) {
+      forget();
+    }
+  });
+  input.form?.addEventListener("reset", forget);
+
+  return () => multiline || input.value;
 };
 
 const addField = (field: string, index: number) => {
@@ -64,39 +158,42 @@ const addField = (field: string, index: number) => {
   const row = document.importNode(template.content, true);
   const label = required(row.querySelector("label"), "label");
   const input = required(row.querySelector("input"), "input");
-  const reveal = required(row.querySelector("button"), "reveal button");
+  const reveal = required(row.querySelector<HTMLButtonElement>(".reveal"), "reveal button");
+  const clear = required(row.querySelector<HTMLButtonElement>(".clear"), "clear button");
 
   label.textContent = labelFor(field);
   input.id = `field-${index}`;
   label.htmlFor = input.id;
-
-  if (EMAIL.test(field)) {
-    Object.assign(input, { type: "email", autocomplete: "username" });
-  } else if (USERNAME.test(field)) {
-    Object.assign(input, { type: "text", autocomplete: "username" });
-  } else {
-    Object.assign(input, {
-      type: "password",
-      autocomplete: PASSWORD.test(field) ? "current-password" : "off",
-    });
-    reveal.hidden = false;
-    reveal.addEventListener("click", () => {
-      const hidden = input.type === "password";
-
-      input.type = hidden ? "text" : "password";
-      reveal.textContent = hidden ? "Hide" : "Show";
-    });
-  }
-
   required(document.querySelector("#fields"), "#fields").append(row);
 
-  return input;
+  if (EMAIL.test(field)) {
+    input.type = "email";
+  } else if (USERNAME.test(field)) {
+    input.type = "text";
+  } else {
+    input.type = "password";
+
+    return secretField(input, reveal, clear);
+  }
+
+  input.addEventListener("paste", (event) => {
+    if (LINE_BREAK.test(event.clipboardData?.getData("text/plain") ?? "")) {
+      event.preventDefault();
+      input.setCustomValidity("Paste a single line in this field.");
+      input.reportValidity();
+    }
+  });
+  input.addEventListener("input", () => {
+    input.setCustomValidity("");
+  });
+
+  return () => input.value;
 };
 
 const failureMessage = (status: number | undefined) =>
   status === TOO_LARGE
     ? "That’s too long to send here."
-    : "That didn’t go through. Check your internet and try again.";
+    : "Couldn’t confirm delivery. Check your connection and try again.";
 
 const post = async (body: Uint8Array<ArrayBuffer>) => {
   let response: Response | undefined;
@@ -113,8 +210,10 @@ const post = async (body: Uint8Array<ArrayBuffer>) => {
 const ask = (askedFor: string, asked: string[], publicKey: Uint8Array<ArrayBuffer>) => {
   const form = required(document.querySelector("form"), "form");
   const send = required(form.querySelector<HTMLButtonElement>(".send"), ".send");
+  const decline = required(form.querySelector<HTMLButtonElement>(".decline"), ".decline");
   const error = required(form.querySelector<HTMLElement>(".error"), ".error");
-  const inputs = asked.map(addField);
+  const inputs = asked.map((field, index) => ({ field, read: addField(field, index) }));
+  const canDecline = link.get("v") === "2";
   let sealed: { answer: string; body: Uint8Array<ArrayBuffer> } | undefined;
 
   const showError = (message: string) => {
@@ -122,10 +221,10 @@ const ask = (askedFor: string, asked: string[], publicKey: Uint8Array<ArrayBuffe
     error.hidden = false;
   };
 
-  const submit = async () => {
-    const values = Object.fromEntries(
-      asked.map((field, index) => [field, inputs[index]?.value ?? ""]),
-    );
+  const submit = async (declined: boolean) => {
+    const values = declined
+      ? {}
+      : Object.fromEntries(inputs.map(({ field, read }) => [field, read()]));
 
     const answer = JSON.stringify(values);
 
@@ -136,53 +235,81 @@ const ask = (askedFor: string, asked: string[], publicKey: Uint8Array<ArrayBuffe
     const { body } = sealed;
     const response = await post(body);
 
-    if (response?.ok === true) {
+    if (response?.status === GONE) {
+      root.dataset.state = "gone";
+    } else if (response?.ok === true) {
       for (const bytes of document.querySelectorAll(".bytes")) {
         bytes.textContent = String(body.length);
       }
 
-      form.reset();
-      sealed = undefined;
-      root.dataset.state = "sent";
-    } else if (response?.status === GONE) {
-      root.dataset.state = "gone";
+      root.dataset.state = declined ? "declined" : "sent";
     } else {
       showError(failureMessage(response?.status));
+
+      return;
     }
+
+    form.reset();
+    sealed = undefined;
   };
 
-  document.title = `${from ?? "Your assistant"} is asking for ${askedFor}`;
+  if (from !== undefined && from !== "") {
+    const requester = required(document.querySelector<HTMLElement>("#requester"), "#requester");
+
+    required(requester.querySelector("bdi"), "bdi").textContent = from;
+    requester.hidden = false;
+    required(form.querySelector("#trust"), "#trust").textContent =
+      "Anyone can choose the sender’s name. Only send if you know who asked.";
+  }
+
+  if (link.get("to") === "proton") {
+    required(form.querySelector("#reuse"), "#reuse").textContent =
+      "The sender says they’ll save your answer in Proton Pass for later use.";
+  }
+
+  decline.hidden = !canDecline;
   required(document.querySelector("#name"), "#name").textContent = askedFor;
   root.dataset.state = "ask";
-  inputs[0]?.focus();
 
   const unexpected = () => {
     showError("Something went wrong on this page. Reload it and try again.");
   };
 
-  const submitOnce = async () => {
+  const submitOnce = async (declined: boolean) => {
     send.disabled = true;
+    decline.disabled = true;
     error.hidden = true;
 
     try {
-      await submit();
+      await submit(declined);
     } catch {
       unexpected();
     } finally {
       send.disabled = false;
+      decline.disabled = false;
     }
   };
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitOnce().catch(unexpected);
+
+    if (!send.disabled) {
+      submitOnce(canDecline && event.submitter === decline).catch(unexpected);
+    }
   });
 };
 
 const start = async () => {
   const publicKey = parseKey(link.get("key"));
 
-  if (name === null || name === "" || fields.length === 0 || !publicKey) {
+  if (
+    name === null ||
+    !name.trim() ||
+    fields.length === 0 ||
+    fields.some((field) => !field.trim()) ||
+    new Set(fields).size !== fields.length ||
+    !publicKey
+  ) {
     root.dataset.state = "broken";
   } else if (await supported()) {
     ask(name, fields, publicKey);
@@ -190,12 +317,6 @@ const start = async () => {
     root.dataset.state = "old";
   }
 };
-
-if (from !== null && from !== "") {
-  for (const span of document.querySelectorAll("[data-from]")) {
-    span.textContent = from;
-  }
-}
 
 if (root.dataset.state === "open") {
   start().catch(() => {
