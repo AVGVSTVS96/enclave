@@ -29,7 +29,7 @@ Pick **one** source.
 
 - **Existing Proton Pass login.** Set `ENCLAVE_GITHUB_REF=pass://SHARE_ID/ITEM_ID/password` using [IDs](https://developer.proton.me/pass-cli/reference/secret-references). Skip intake entirely.
 - **Missing token.** Leave `ENCLAVE_GITHUB_REF` unset. [Configure Proton intake](../README.md#proton-pass) in a private inbox for this job. Run `enclave ask GitHub token` on the host. Deliver the complete link directly to the person outside model-controlled text. Anyone who sees it can answer first.
-- **Existing 1Password login, experimental.** Set `ENCLAVE_GITHUB_REF=op://VAULT_ID/ITEM_ID/password`. Use a [service account](https://www.1password.dev/service-accounts/use-with-1password-cli) with read access to a dedicated vault. Add `LoadCredential=op:/etc/enclave/op-token` under `[Service]` in the supplied unit. Only `op read` gets the token. There’s no 1Password write path.
+- **Existing 1Password login.** Set `ENCLAVE_GITHUB_REF=op://VAULT_ID/ITEM_ID/password`. Use a [service account](https://www.1password.dev/service-accounts/use-with-1password-cli) with read access to a dedicated vault. Add `LoadCredential=op:/etc/enclave/op-token` under `[Service]` in the supplied unit. Only `op read` gets the token. There’s no 1Password write path. We tested successful reads with a simulated account only.
 
 ### Proton sessions
 
@@ -57,4 +57,6 @@ Only one connection runs at a time. A pending answer can occupy it for up to thr
 
 Rotate the token in the same item for the next call. Expiry blocks new reads. A request already sent can finish within its 30-second timeout. To revoke immediately, disable the socket, stop active instances and revoke the relevant tokens at their issuers.
 
-**Test status.** The supplied client and units passed in a networkless container with systemd 262.2 as PID 1. A real browser submitted to a disposable Convex relay. The host collected after a restart and reused the login with the relay offline. We also tested a socket client on a second machine. Both password managers and GitHub were simulated. Test with a disposable manager account before production use.
+**Test status.** The supplied client and units passed in a networkless container with systemd 262.2 as PID 1. A browser submitted to a disposable Convex relay. The host collected after a restart and reused the login with the relay offline. This test simulated the managers and GitHub. We also tested the socket client on a second machine.
+
+Separately, we interrupted a live Proton Pass save after pass-cli 2.8.2 created the login but before enclave received its ID. Retrying `wait` recovered the same login without duplicating it. A second device rotated the token, and the original reference returned the new value.
