@@ -112,6 +112,7 @@ await test("dismissing leaves the request private and pending until the person r
   let dismissedUrl = "";
   client.setRequestHandler(ElicitRequestSchema, ({ params }) => {
     assert.equal(params.mode, "url");
+    assert.match(params.message, /local vault/u);
     dismissedUrl = params.url;
 
     return { action: "cancel" };
@@ -227,6 +228,8 @@ await test("Proton MCP offers only handoff and rejects both local privileges", a
     "wait_for_secret",
   ]);
   assert.match(client.getInstructions() ?? "", /Proton Pass/u);
+  const list = message(await client.callTool({ name: "list_secrets" }));
+  assert.match(list, /Proton Pass was not searched/u);
 
   const invalid = await client.callTool({
     ...ask,

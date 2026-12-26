@@ -79,7 +79,7 @@ const ask: Command = async (name, rest) => {
 
   console.log(request.url);
   console.error(
-    `Send this link to the person, then run \`enclave wait ${quote(name)}\` in the background.`,
+    `The answer will be saved in ${shareId === undefined ? "the local vault" : "Proton Pass"}. Send the full link privately, then run \`enclave wait ${quote(name)}\`.`,
   );
 
   return true;

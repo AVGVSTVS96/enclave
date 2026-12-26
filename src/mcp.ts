@@ -12,7 +12,7 @@ import { formatItem, RequestDeclinedError } from "./requests.ts";
 import type { Vault } from "./vault.ts";
 
 const instructions =
-  "Check list_secrets first. Resume a pending request with wait_for_secret if the person accepted it. Ask for missing secrets with request_secret, never in chat. Stop if the person declines or dismisses the request. Only the host can cancel a pending link.";
+  "Try the approved action first. Check list_secrets before asking. Resume an accepted request with wait_for_secret. Ask for a missing secret with request_secret, never in chat. Stop on decline or dismissal. Only the host can cancel a link.";
 
 const reply = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
@@ -41,7 +41,9 @@ export const serve = async (
     {
       instructions: [
         instructions,
-        proton && "New logins are saved to Proton Pass. Only this inbox is listed.",
+        proton
+          ? "New logins go to Proton Pass. Only this inbox is listed. Ask the host to connect existing logins."
+          : "The local vault stores replies on this host.",
         allowRun && "run_with_secrets runs a local command with saved secrets.",
         allowPasskey && "Use sign_in_with_passkey for one sign-in with a saved passkey.",
       ]
@@ -95,7 +97,8 @@ export const serve = async (
       }
 
       const elicitationId = randomUUID();
-      const message = `Open this link to enter ${fields?.join(", ") ?? "password"} for ${name}. Your browser locks your answer before sending it.`;
+      const destination = proton ? "Proton Pass" : "the host’s local vault";
+      const message = `Enter ${fields?.join(", ") ?? "password"} for ${name}. The host will save your answer in ${destination} for later use.`;
 
       const result = await server.server
         .elicitInput({ mode: "url", elicitationId, url: request.url, message }, { signal })
@@ -239,8 +242,9 @@ export const serve = async (
     "list_secrets",
     {
       title: "List saved secrets and pending requests",
-      description:
-        "List saved and pending fields by name, without values or links. Check here before asking the person for something.",
+      description: proton
+        ? "List pending requests and local receipts for this inbox. This does not search Proton Pass or verify that a login still exists."
+        : "List saved and pending fields by name, without values or links.",
       inputSchema: {
         search: z
           .string()
@@ -254,6 +258,12 @@ export const serve = async (
 
       if (items.length > 0) {
         return reply(items.map(formatItem).join("\n"));
+      }
+
+      if (proton) {
+        return reply(
+          "No matching requests or receipts in this inbox. Proton Pass was not searched.",
+        );
       }
 
       return reply(
