@@ -1,6 +1,6 @@
 {
   "name": "enclave",
-  "description": "Your agent asks for a password by one-time link, not in chat, and uses it without seeing it.",
+  "description": "Ask for a password or API key by one-time link. Your browser locks the answer before sending it.",
   "owner": {
     "name": "Bassim Shahidy",
     "url": "https://github.com/AVGVSTVS96"
@@ -9,7 +9,7 @@
     {
       "name": "enclave",
       "source": "./",
-      "description": "Your agent asks for a password by one-time link, not in chat, and uses it without seeing it."
+      "description": "Ask for a password or API key by one-time link. Your browser locks the answer before sending it."
     }
   ]
 }

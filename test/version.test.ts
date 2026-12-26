@@ -9,6 +9,8 @@ const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.ur
 await test("the plugins, the MCP registry entry and the Chrome extension carry the package's version", () => {
   const { version } = z.object({ version: z.string() }).parse(JSON.parse(read("package.json")));
 
+  assert.ok(read("gemini-extension.json").includes(`"enclave-link@${version}"`));
+
   for (const file of [
     ".claude-plugin/plugin.json",
     "gemini-extension.json",

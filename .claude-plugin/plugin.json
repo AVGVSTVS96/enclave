@@ -1,7 +1,7 @@
 {
   "name": "enclave",
-  "version": "0.2.14",
-  "description": "Your agent asks for a password by one-time link, not in chat, and uses it without seeing it.",
+  "version": "0.3.0",
+  "description": "Ask for a password or API key by one-time link. Your browser locks the answer before sending it.",
   "author": {
     "name": "Bassim Shahidy",
     "url": "https://github.com/AVGVSTVS96"

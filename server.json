@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.AVGVSTVS96/enclave",
   "title": "enclave",
-  "description": "Your agent asks for a password by one-time link, not in chat, and uses it without seeing it.",
-  "version": "0.2.14",
+  "description": "Ask for a password or API key by one-time link. Your browser locks the answer before sending it.",
+  "version": "0.3.0",
   "repository": {
     "url": "https://github.com/AVGVSTVS96/enclave",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "npm",
       "identifier": "enclave-link",
-      "version": "0.2.14",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
@@ -25,17 +25,22 @@
       "environmentVariables": [
         {
           "name": "ENCLAVE_FROM",
-          "description": "Who's asking, shown on the page",
+          "description": "Name to display on the page. Anyone can set it.",
           "isRequired": false
         },
         {
           "name": "ENCLAVE_HOME",
-          "description": "Where the vault lives (default ~/.enclave)",
+          "description": "Private host directory for request keys and local state (default ~/.enclave)",
           "isRequired": false
         },
         {
           "name": "ENCLAVE_RELAY",
           "description": "A self-hosted relay's Convex URL",
+          "isRequired": false
+        },
+        {
+          "name": "ENCLAVE_PROTON_SHARE",
+          "description": "Optional Proton Pass share ID for new logins. Requires pass-cli on the trusted host.",
           "isRequired": false
         }
       ]

@@ -10,6 +10,7 @@ const versioned = [
   "extension/manifest.json",
 ];
 
+const PINNED_PACKAGE = /"enclave-link@[^"]*"/gu;
 const VERSION_FIELD = /(?<key>"version": )"[^"]*"/gu;
 
 const { version } = z
@@ -17,7 +18,11 @@ const { version } = z
   .parse(JSON.parse(readFileSync("package.json", "utf-8")));
 
 for (const file of versioned) {
-  writeFileSync(file, readFileSync(file, "utf-8").replaceAll(VERSION_FIELD, `$<key>"${version}"`));
+  const manifest = readFileSync(file, "utf-8")
+    .replaceAll(VERSION_FIELD, `$<key>"${version}"`)
+    .replaceAll(PINNED_PACKAGE, `"enclave-link@${version}"`);
+
+  writeFileSync(file, manifest);
 }
 
 execFileSync("git", ["add", ...versioned]);
